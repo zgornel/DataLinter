@@ -10,6 +10,7 @@ include("data.jl")
 include("linter.jl")
 include("rformula.jl")
 include("kb.jl")
+include("kb_native_extended_linters.jl")
 include("output.jl")
 include("version.jl")
 
