@@ -82,10 +82,56 @@ is_imbalanced_target_variable(::Type{<:ListEltype}, args...; kwargs...) = NotAva
 
 const DEFAULT_VIF_THRESHOLD = 10.0
 
+# Whether column `name` at position `idx` is the target variable of the linting context
+# (`target_variable` is either a 1-based column index or a column name).
+_is_target_column(::Nothing, idx, name) = false
+_is_target_column(target::Integer, idx, name) = idx == target
+_is_target_column(target::AbstractString, idx, name) = string(name) == target
+
+"""
+    numeric_predictor_matrix(table, linting_ctx)
+
+Build a `Float64` matrix from the numeric (`<:Union{Missing, Real}`) columns of `table`,
+skipping all-missing columns, constant columns (their correlations are undefined) and the
+target variable from `linting_ctx` (if any). Missing values are replaced with 0.
+Returns the matrix and the kept column names.
+"""
+function numeric_predictor_matrix(table, linting_ctx)
+    target = isnothing(linting_ctx) ? nothing : linting_ctx.target_variable
+    names = Symbol[]
+    cols = Vector{Vector{Float64}}()
+    for (idx, name) in enumerate(Tables.columnnames(table))
+        col = Tables.getcolumn(table, name)
+        eltype(col) <: Union{Missing, Real} || continue
+        all(ismissing, col) && continue
+        _is_target_column(target, idx, name) && continue
+        values = Float64[coalesce(x, 0) for x in col]
+        all(==(first(values)), values) && continue
+        push!(names, Symbol(name))
+        push!(cols, values)
+    end
+    mat = isempty(cols) ? Matrix{Float64}(undef, 0, 0) : reduce(hcat, cols)
+    return mat, names
+end
+
+# Correlation matrices with a larger condition number are treated as numerically singular:
+# their inverse (and hence the VIF values) is dominated by rounding errors.
+const VIF_MAX_CONDITION_NUMBER = 1.0e10
+
+# Returns a `NotAvailableCheck`/`PassedCheck` if `X` cannot be checked for colinearity, `nothing` otherwise.
+function _colinearity_precheck(X)
+    n, p = size(X)
+    p < 2 && return PassedCheck(info = "less than 2 non-constant numeric columns available")
+    n <= p && return NotAvailableCheck(info = "not enough rows ($n) for $p numeric columns")
+    return nothing
+end
+
 """
 Check if any variable has high Variance Inflation Factor (VIF).
 VIF measures how much the variance of a regression coefficient increases due to colinearity.
-Returns true if any VIF exceeds threshold, false otherwise.
+Only non-constant numeric columns are considered; the target variable is excluded.
+A numerically singular correlation matrix, or any VIF that is non-finite or below 1
+(impossible in exact arithmetic), is reported as perfect multicolinearity.
 """
 function high_vif(
         dataref::Base.RefValue{<:Tables.AbstractColumns},
@@ -94,23 +140,21 @@ function high_vif(
         vif_threshold = DEFAULT_VIF_THRESHOLD
     )
     try
-        data_matrix = Tables.matrix(dataref[])
-        good_columns = vec(sum(ismissing.(data_matrix), dims = 1)) .!= size(data_matrix, 1)
-        data_clean = data_matrix[:, good_columns]
-        size(data_clean, 2) < 2 && return PassedCheck(info = "less than 2 columns available")
-        data_clean[ismissing.(data_clean)] .= 0
-        columns_clean = Tables.columnnames(dataref[])[good_columns]
-        try
-            vif_values = diag(inv(cor(data_clean)))
-            if any(vif_values .> vif_threshold)
-                return FailedCheck(info = vif_values)
-            else
-                return PassedCheck(nothing)
-            end
-        catch
-            return FailedCheck(info = "singular matrix, perfect multicolinearity")
+        data_clean, _ = numeric_predictor_matrix(dataref[], linting_ctx)
+        precheck = _colinearity_precheck(data_clean)
+        !isnothing(precheck) && return precheck
+        R = cor(data_clean)
+        singular = FailedCheck(info = "singular matrix, perfect multicolinearity")
+        cond(R) > VIF_MAX_CONDITION_NUMBER && return singular
+        vif_values = diag(inv(R))
+        any(v -> !isfinite(v) || v < 1 - 1.0e-6, vif_values) && return singular
+        if any(vif_values .> vif_threshold)
+            return FailedCheck(info = vif_values)
+        else
+            return PassedCheck(nothing)
         end
     catch e
+        e isa SingularException && return FailedCheck(info = "singular matrix, perfect multicolinearity")
         return NotAvailableCheck(info = string(e))
     end
 end
@@ -131,11 +175,9 @@ function condition_number_check(
         cnc_threshold = DEFAULT_CNC_THRESHOLD
     )
     try
-        data_matrix = Tables.matrix(dataref[])
-        good_columns = vec(sum(ismissing.(data_matrix), dims = 1)) .!= size(data_matrix, 1)
-        data_clean = data_matrix[:, good_columns]
-        size(data_clean, 2) < 2 && return PassedCheck(info = "less than 2 columns available")
-        data_clean[ismissing.(data_clean)] .= 0
+        data_clean, _ = numeric_predictor_matrix(dataref[], linting_ctx)
+        precheck = _colinearity_precheck(data_clean)
+        !isnothing(precheck) && return precheck
         eigenvalues = eigvals(cor(data_clean))
         cond_num = maximum(abs.(eigenvalues)) / minimum(abs.(eigenvalues) .+ 1.0e-10)
         if cond_num >= cnc_threshold
