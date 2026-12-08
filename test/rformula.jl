@@ -18,6 +18,21 @@
             "y ~ poly(x, 2) + log(price) + I(z^2) + as.factor(region)" =>
                 (["y"], ["x", "price", "z", "region"]),
             "sales ~ price + `odd name`" => (["sales"], ["price", "odd name"]),
+            # Argument names, literals, constants and namespaces are not variables (DL-077)
+            "y ~ poly(x, degree=2)" => (["y"], ["x"]),
+            "y ~ poly(x, degree = 2)" => (["y"], ["x"]),
+            "y ~ ns(x, df=3)" => (["y"], ["x"]),
+            "y ~ poly(x, 2L)" => (["y"], ["x"]),
+            "y ~ poly(x, 0x2L) + z*2i" => (["y"], ["x", "z"]),
+            "y ~ s(x, bs=\"cs\")" => (["y"], ["x"]),
+            "y ~ s(x, bs='cs', k=a)" => (["y"], ["x", "a"]),
+            "y ~ s(x, bs=\"c\\\"s\") + w" => (["y"], ["x", "w"]),
+            "y ~ poly(x, raw=TRUE) + I(z > NA)" => (["y"], ["x", "z"]),
+            "y ~ factor(g, levels=c(\"a\", \"b\"))" => (["y"], ["g"]),
+            "y ~ I(g %in% c(1, 2))" => (["y"], ["g"]),
+            "y ~ splines::ns(x, 3) + stats:::poly(z, 2)" => (["y"], ["x", "z"]),
+            "y ~ I(x == 1) + I(z != 0) + I(w<=3)" => (["y"], ["x", "z", "w"]),
+            "y ~ x + `TRUE`" => (["y"], ["x", "TRUE"]),
         ]
 
         for (formula, (expected_target, expected_predictors)) in test_cases
