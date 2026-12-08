@@ -28,3 +28,9 @@ include("kb_native_linters_parquet_r.jl")
 
 # Dict (multiple objects)
 include("data_dict.jl")
+
+# Behaviour: verdict per linter, output format, file format (DL-022)
+include("helpers.jl")
+include("linter_fixtures.jl")
+include("output_golden.jl")
+include("format_consistency.jl")

@@ -1,0 +1,3 @@
+FAIL:important_linter:important:row=7:important_linter failed at row=7 (naïve ≥ 2)
+FAIL:warning_linter:warning:dataset:warning_linter failed at dataset
+FAIL:info_linter:info:column='x2':info_linter failed at column='x2' (3)
