@@ -30,4 +30,43 @@
             end
         end
     end
+
+    @testset "google baseline: long_tailed_distrib (DL-008)" begin
+        import DataLinter.LinterCore: FailedCheck, PassedCheck
+        f = KBN.has_long_tailed_distribution
+        lint_col(x; kwargs...) = f(eltype(x), x, skipmissing(x), "x"; kwargs...)
+
+        # Deterministic N(0,1) sample: used to fail with hundreds of "outliers"
+        normal = KBN.Distributions.quantile.(KBN.Distributions.Normal(), range(0.0005, 0.9995, length = 1000))
+        @test lint_col(normal) isa PassedCheck
+        @test lint_col(collect(1.0:1000.0)) isa PassedCheck   # uniform
+        @test lint_col(normal .^ 2) isa PassedCheck           # skewed but continuous, no placeholder
+
+        # Placeholder values pulling the mean away
+        low = vcat(normal[1:750], fill(-999.0, 250))
+        res = lint_col(low)
+        @test res isa FailedCheck
+        @test res.info == (min = -999.0,)
+
+        high = vcat(collect(1:700), fill(9999, 300))
+        res = lint_col(high)
+        @test res isa FailedCheck
+        @test res.info == (max = 9999.0,)
+
+        # Constant, binary, too few values: no tail to measure
+        @test lint_col(fill(3.0, 100)) isa PassedCheck
+        @test lint_col(vcat(zeros(Int, 50), ones(Int, 50))) isa PassedCheck
+        @test lint_col(Bool[true, false, true]) isa PassedCheck
+        @test lint_col(Float64[]) isa PassedCheck
+
+        # Missing and non-finite values are ignored
+        @test lint_col(Union{Missing, Float64}[normal..., missing, NaN, Inf]) isa PassedCheck
+        @test lint_col(Union{Missing, Float64}[low..., missing, NaN]) isa FailedCheck
+
+        # Threshold is configurable
+        @test lint_col(low; zscore_threshold = 10.0) isa PassedCheck
+
+        # Not applicable to strings
+        @test lint_col(["a", "b"]) isa DataLinter.LinterCore.NotAvailableCheck
+    end
 end

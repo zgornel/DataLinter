@@ -53,7 +53,7 @@ Full example configs are in the [config](https://github.com/zgornel/DataLinter/t
 |`duplicate_examples`|Finds identical duplicate rows|Any dataset|-|
 |`empty_example`|Detects completely empty rows|Any dataset|-|
 |`uncommon_signs`|Flags numerical columns with very few opposite signs|Signed numeric data|-|
-|`long_tailed_distrib`|Detects long-tailed distributions|Numerical features|`drop_proportion`, `zscore_multiplier`|
+|`long_tailed_distrib`|Detects extrema (e.g. placeholder values like -999) that pull the mean away from the rest of the values|Numerical features|`zscore_threshold`|
 |`circular_domain`|Identifies circular data (hours, degrees, etc.)|Angular / periodic data|-|
 |`many_missing_values`|Warns about columns with high missingness|Any dataset|`threshold`|
 |`negative_values`|Checks for negative values in a column|Count / amount columns|-|

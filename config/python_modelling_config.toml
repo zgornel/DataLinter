@@ -99,8 +99,7 @@
         # function is `has_uncommon_signs`, does not use keyword arguments
 
     [parameters.long_tailed_distrib]
-        drop_proportion=0.001  # how many samples % to remove from column before calculating zscores
-        zscore_multiplier=5.0  # multiplier for mean zscore; if there are any values with a zscore > mean zscore * multiplier, linter is triggered
+        zscore_threshold=0.5  # linter triggers if removing the column min (or max) moves the mean by more than this many standard deviations
 
     [parameters.circular_domain]
         # function is `has_circular_domain`, does not use keyword arguments
