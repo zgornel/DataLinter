@@ -42,4 +42,28 @@
         @test process_formula_variables(target_variable, rhs, data) == (:x1, [:x2, :x3])
         @test process_formula_variables(Tables.columnindex(data, Symbol(target_variable)), rhs, data) == (:x1, [:x2, :x3])
     end
+
+    @testset "is_near_zero_variance (caret::nearZeroVar criteria)" begin
+        import DataLinter.KnowledgeBaseNative: is_near_zero_variance
+        noise = sin.(1:200)  # deterministic, all distinct, in [-1, 1]
+        # Zero variance
+        @test is_near_zero_variance(zeros(200))
+        @test is_near_zero_variance(fill(3, 200))
+        @test is_near_zero_variance(Union{Missing, Float64}[missing; fill(1.0, 199)])
+        @test is_near_zero_variance(Union{Missing, Float64}[missing, missing])
+        @test is_near_zero_variance(fill("a", 50))
+        # Near-zero variance: freq ratio 199 > 19, 1% unique <= 10%
+        @test is_near_zero_variance([zeros(199); 1.0])
+        @test is_near_zero_variance([fill("a", 199); "b"])
+        # Not near-zero variance, regardless of location/scale
+        @test !is_near_zero_variance(1.0e6 .+ 5 .* noise)
+        @test !is_near_zero_variance(50 .+ 10 .* noise)
+        @test !is_near_zero_variance(1.0e-8 .* noise)
+        @test !is_near_zero_variance(repeat([0, 1], 100))
+        # Frequent dominant value but many unique values: not flagged (percent unique > 10%)
+        @test !is_near_zero_variance([zeros(150); 1.0:50.0])
+        # Thresholds are configurable
+        @test !is_near_zero_variance([zeros(199); 1.0]; freq_cut = 200)
+        @test !is_near_zero_variance([zeros(199); 1.0]; unique_cut = 0.5)
+    end
 end

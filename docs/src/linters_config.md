@@ -72,4 +72,4 @@ Full example configs are in the [config](https://github.com/zgornel/DataLinter/t
 |`R_variables_present_in_data`|Checks that variables present in the formula are also present in the data as columns|Regression algorithms| |
 |`R_high_cardinality_categoricals`|Checks for categorical predictors with too many unique levels relative to sample size|Regression algorithms|`threshold`, `algorithms`|
 |`R_numeric_scale_imbalance`|Detects numeric predictors with vastly different magnitudes/scales|Regression algorithms|`numeric_scale_threshold`|
-|`R_near_zero_variance_predictors`|Flags numeric predictors with near-zero variance values (using relative variance thresholds)|`variance_threshold`, `algorithms`|
+|`R_near_zero_variance_predictors`|Flags predictors with zero or near-zero variance (`caret::nearZeroVar` criteria)|Regression algorithms|`freq_cut`, `unique_cut`, `algorithms`|
