@@ -19,4 +19,18 @@
         show_passing = false,
         show_na = false
     ) == nothing  # just run it
+
+    # HTML output with results and with nothing to show (DL-014)
+    for (lintout, show_passing) in ((out, true), (out, false), (empty(out), false))
+        buf = IOBuffer()
+        @test OI.process_output(
+            lintout;
+            output_type = :html,
+            buffer = buf,
+            show_passing,
+        ) === nothing
+        html = String(take!(buf))
+        @test occursin("<table", html)
+        @test occursin("Linter name", html)
+    end
 end
