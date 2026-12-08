@@ -1,0 +1,8 @@
+× important    	(important_linter)            	row=7                important_linter failed at row=7 (naïve ≥ 2)
+• n/a          	(errored_linter)              	dataset              linter N/A (Errored) for 'dataset'
+! warning      	(warning_linter)              	dataset              warning_linter failed at dataset
+• n/a          	(na_linter)                   	column='x1'          linter N/A for 'column='x1''
+✓ pass         	(info_linter)                 	column='x1'          info_linter passed at column='x1'
+• info         	(info_linter)                 	column='x2'          info_linter failed at column='x2' (3)
+✓ pass         	(experimental_linter)         	code                 experimental_linter passed at code
+Total of 6 linters: 1 Pass, 3 Fail, 2 N/A

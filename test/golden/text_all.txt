@@ -1,0 +1,7 @@
+FAIL:important_linter:important:row=7:important_linter failed at row=7 (naïve ≥ 2)
+N/A (Errored):errored_linter:important:dataset:**linter not available**
+FAIL:warning_linter:warning:dataset:warning_linter failed at dataset
+N/A:na_linter:warning:column='x1':**linter not available**
+PASS:info_linter:info:column='x1':info_linter passed at column='x1'
+FAIL:info_linter:info:column='x2':info_linter failed at column='x2' (3)
+PASS:experimental_linter:experimental:code:experimental_linter passed at code
