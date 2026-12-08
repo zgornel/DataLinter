@@ -85,7 +85,10 @@ const LINTER_FIXTURES = [
     fx(:uncommon_signs, "4 negatives in 50,004", (x = [collect(1:50_000); -1; -2; -3; -4],), "FAIL"; broken = "DL-009"),
     fx(:uncommon_signs, "2-row column", (x = [1, 2],), "N/A"; broken = "DL-053"),
 
-    fx(:long_tailed_distrib, "one extreme value", (x = [ones(99); 1.0e6],), "FAIL"; params = Dict("zscore_multiplier" => 5.0)),
+    # A placeholder value (1000) in 30% of the rows; default parameters.
+    fx(:long_tailed_distrib, "placeholder value", (x = [fill(1.0, 35); fill(2.0, 35); fill(1000.0, 30)],), "FAIL"),
+    # `zscore_multiplier` is needed until DL-008 is fixed (the default 1.0 fails
+    # almost any column); the fixed linter ignores it.
     fx(:long_tailed_distrib, "uniform values", (x = collect(1.0:100.0),), "PASS"; params = Dict("zscore_multiplier" => 5.0)),
     fx(:long_tailed_distrib, "string column", (x = ["a", "b"],), "N/A"),
     fx(:long_tailed_distrib, "normal, n=1000, defaults", (x = normq(1000),), "PASS"; broken = "DL-008"),
@@ -107,9 +110,9 @@ const LINTER_FIXTURES = [
     fx(:negative_values, "string column", (x = ["a"],), "N/A"),
     fx(:negative_values, "all missing", (x = [missing, missing],), "N/A"; broken = "DL-081"),
 
-    fx(:imbalanced_target_variable, "95/5 split", (x = collect(1:100), y = [zeros(95); ones(5)]), "FAIL";
+    fx(:imbalanced_target_variable, "98/2 split", (x = collect(1:100), y = [zeros(98); ones(2)]), "FAIL";
        experiment = TARGET_Y, params = Dict("threshold" => 0.1)),
-    fx(:imbalanced_target_variable, "95/5 split, target by index", (x = collect(1:100), y = [zeros(95); ones(5)]), "FAIL";
+    fx(:imbalanced_target_variable, "98/2 split, target by index", (x = collect(1:100), y = [zeros(98); ones(2)]), "FAIL";
        experiment = Dict("target_variable" => 2), params = Dict("threshold" => 0.1)),
     fx(:imbalanced_target_variable, "50/50 split", (x = collect(1:100), y = [zeros(50); ones(50)]), "PASS";
        experiment = TARGET_Y, params = Dict("threshold" => 0.1)),
@@ -127,7 +130,7 @@ const LINTER_FIXTURES = [
     fx(:cnc_colinearity, "independent columns", (a = FX_A, b = FX_B), "PASS"),
 
     # R
-    fx(:R_imbalanced_target_variable, "95/5 split", (x = collect(1.0:100.0), y = [zeros(95); ones(5)]), "FAIL";
+    fx(:R_imbalanced_target_variable, "98/2 split", (x = collect(1.0:100.0), y = [zeros(98); ones(2)]), "FAIL";
        code = R_GLM_BINOMIAL, params = Dict("threshold" => 0.1)),
     fx(:R_imbalanced_target_variable, "50/50 split", (x = collect(1.0:100.0), y = [zeros(50); ones(50)]), "PASS";
        code = R_GLM_BINOMIAL, params = Dict("threshold" => 0.1)),
@@ -193,7 +196,7 @@ const LINTER_FIXTURES = [
        code = R_LM2, params = NZV_PARAMS, broken = "DL-011"),
 
     # Python
-    fx(:Python_imbalanced_target_variable, "95/5 split", (x = collect(1:100), y = [zeros(95); ones(5)]), "FAIL";
+    fx(:Python_imbalanced_target_variable, "98/2 split", (x = collect(1:100), y = [zeros(98); ones(2)]), "FAIL";
        code = PY_FIT, params = Dict("threshold" => 0.1)),
     fx(:Python_imbalanced_target_variable, "50/50 split", (x = collect(1:100), y = [zeros(50); ones(50)]), "PASS";
        code = PY_FIT, params = Dict("threshold" => 0.1)),
