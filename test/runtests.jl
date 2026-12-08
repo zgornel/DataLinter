@@ -2,6 +2,7 @@ using Test
 using Logging
 using DataLinter
 using Tables
+using CSV
 
 global_logger(ConsoleLogger(stdout, Logging.Error))  # supress test warnings
 

@@ -20,7 +20,8 @@ has_negative_values(::Type{<:ListEltype}, args...; kwargs...) = NotAvailableChec
 has_negative_values(::Type{<:StringEltype}, args...; kwargs...) = NotAvailableCheck()
 has_negative_values(::Type{<:NumericEltype}, v, vm, name, args...; kwargs...) = any(<(0), vm) ? FailedCheck(nothing) : PassedCheck(nothing)
 
-const PERC_MINORITY_CLASS = 0.01
+# Fraction of the uniform class share (n / n_classes) below which a class is a minority
+const PERC_MINORITY_CLASS = 0.1
 
 process_column_for_indexing(col::Number) = Int(col)
 process_column_for_indexing(col::AbstractString) = Symbol(col)
@@ -46,6 +47,34 @@ function select_dataref_column(dataref::Base.RefValue{<:AbstractDict}, col::Stri
     end
 end
 
+# R modelling functions whose target is continuous (regression), so class balance
+# does not apply to a numeric target.
+const R_REGRESSION_FUNCTIONS = ("lm", "lmer", "rlm", "nls")
+
+# Whether the linting context describes a regression: either from the configuration
+# (`analysis_subtype = "regression"`) or from the modelling function matched in the code.
+function is_regression_context(linting_ctx)
+    subtype = hasproperty(linting_ctx, :analysis_subtype) ? linting_ctx.analysis_subtype : nothing
+    subtype isa AbstractString && lowercase(subtype) == "regression" && return true
+    algorithm = try
+        extract_capture_value(linting_ctx.parsing_data, "algorithm")
+    catch
+        nothing
+    end
+    return !isnothing(algorithm) && algorithm in R_REGRESSION_FUNCTIONS
+end
+
+is_numeric_target(values) = all(v -> v isa Real && !(v isa Bool), values)
+
+"""
+Check whether the classes of the target variable are imbalanced.
+
+A class fails when its count is below `threshold × n / n_classes`, i.e. below a
+fraction `threshold` of the count it would have if all classes were equally frequent.
+A target with a single class fails. Numeric targets of a regression
+(`analysis_subtype = "regression"` or an R regression function such as `lm`) are
+not checked.
+"""
 function is_imbalanced_target_variable(
         dataref::Base.RefValue,  # of Dict or Tables.AbstractColumns,
         linting_ctx,
@@ -54,18 +83,25 @@ function is_imbalanced_target_variable(
         unique_val_threshold = 0.85
     )
     try
+        @assert threshold >= 0 && threshold <= 1.0 "Threshold must be ∈ [0,1]"
         col = linting_ctx.target_variable
         tc = collect(skipmissing(select_dataref_column(dataref, col)))
         n = length(tc)
+        n == 0 && return NotAvailableCheck(info = "target variable has no non-missing values")
+        if is_regression_context(linting_ctx) && is_numeric_target(tc)
+            return NotAvailableCheck(info = "numeric target of a regression, class balance does not apply")
+        end
         cm = countmap(tc)
-        vals = []
-        if length(cm) / n >= unique_val_threshold
+        n_classes = length(cm)
+        if n_classes == 1
+            return FailedCheck(info = "only one class, $(process_for_printing(keys(cm)))")
+        end
+        if n_classes / n >= unique_val_threshold
             # we have many unique values (more than the unique_val_threhsold)
             return PassedCheck("More than  $(unique_val_threshold * 100)% of values are unique.")
         end
-        for (val, cnt) in cm
-            cnt / n < threshold && push!(vals, val)
-        end
+        min_count = threshold * n / n_classes
+        vals = [val for (val, cnt) in cm if cnt < min_count]
         if !isempty(vals)
             return FailedCheck(info = vals)
         else
@@ -76,6 +112,11 @@ function is_imbalanced_target_variable(
         return NotAvailableCheck(info = string(e))
     end
 end
+
+imbalanced_target_failure_message(name, result) =
+    result.info isa AbstractString ?
+    "Imbalanced target column in '$name': $(result.info)" :
+    "Imbalanced target column in '$name' for value(s) $(process_for_printing(result.info))"
 
 is_imbalanced_target_variable(::Type{<:ListEltype}, args...; kwargs...) = NotAvailableCheck()
 
@@ -180,9 +221,9 @@ const EXTENDED_BASELINE_LINTERS = [
     # Imbalanced data
     (
         name = :imbalanced_target_variable,
-        description = """ Tests that data labels are balanced (no class less than θ%)""",
+        description = """ Tests that data labels are balanced (no class below θ × its share under a uniform distribution)""",
         f = is_imbalanced_target_variable,
-        failure_message = (name, result) -> "Imbalanced target column in '$name' for value(s) $(process_for_printing(result.info))",
+        failure_message = imbalanced_target_failure_message,
         correct_message = (name, args...) -> "Data is balanced in target column '$name'",
         warn_level = "warning",
         query = nothing,
