@@ -225,20 +225,45 @@ end
 has_long_tailed_distribution(::Type{<:ListEltype}, args...; kwargs...) = NotAvailableCheck(nothing)
 has_long_tailed_distribution(::Type{<:StringEltype}, args...; kwargs...) = NotAvailableCheck(nothing)
 
-const LTD_DROP_PROPORTION = 0.001
-const LTD_ZSCORE_MULTIPLIER = 1.0
+const LTD_ZSCORE_THRESHOLD = 0.5
+
+"""
+    has_long_tailed_distribution(::Type{<:NumericEltype}, v, vm, name, args...; zscore_threshold=0.5)
+
+Checks whether the extrema of a numeric column pull its mean away from where
+the rest of the values sit. Follows `TailedDistributionDetector` from Google's
+data-linter (`https://github.com/brain-research/data-linter/blob/master/linters.py`):
+
+  * the *min-trimmed mean* is the mean of the finite values without every value
+    equal to the minimum; the *max-trimmed mean* is defined likewise;
+  * each trimmed mean is turned into a z-score with the un-trimmed mean and
+    standard deviation;
+  * the column fails if either |z| is greater than `zscore_threshold`.
+
+The main target is placeholder values such as `-999` or `9999`, which make up
+a sizeable share of the column and sit far from the other values. Columns with
+fewer than three distinct finite values (constant or binary) always pass:
+removing one extremum leaves a single value, so there is no tail to measure.
+
+On failure, `info` holds the outlying extrema, e.g. `(min = -999.0,)`.
+"""
 function has_long_tailed_distribution(
         ::Type{<:NumericEltype}, v, vm, name, args...;
-        drop_proportion = LTD_DROP_PROPORTION,
-        zscore_multiplier = LTD_ZSCORE_MULTIPLIER
+        zscore_threshold = LTD_ZSCORE_THRESHOLD
     )
-    v = collect(vm)
-    vt = trim(v, prop = drop_proportion)
-    μ, σ = mean_and_std(vt)
-    zs = abs.(zscore(v, μ, σ))
-    n_outliers = sum(zs .>= zscore_multiplier * mean(zs))
-    if n_outliers > 0
-        return FailedCheck(info = n_outliers)
+    x = Float64[xi for xi in vm if isfinite(xi)]
+    length(unique(x)) < 3 && return PassedCheck(nothing)
+    μ, σ = mean_and_std(x)
+    (iszero(σ) || !isfinite(σ)) && return PassedCheck(nothing)
+    xmin, xmax = extrema(x)
+    z_min = abs(mean(xi for xi in x if xi != xmin) - μ) / σ
+    z_max = abs(mean(xi for xi in x if xi != xmax) - μ) / σ
+    outlying = (;
+        (z_min > zscore_threshold ? (min = xmin,) : (;))...,
+        (z_max > zscore_threshold ? (max = xmax,) : (;))...,
+    )
+    if !isempty(outlying)
+        return FailedCheck(info = outlying)
     else
         return PassedCheck(nothing)
     end
