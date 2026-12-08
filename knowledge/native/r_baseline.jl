@@ -70,6 +70,25 @@ function is_normally_distributed(u::AbstractVector, pvalue_threshold = PVALUE_TH
 end
 
 
+"""
+    normalize_r_family(family)
+
+Return the bare family name from the text of an R `family` argument, so that
+`binomial`, `"binomial"`, `'binomial'`, `binomial()`, `binomial(link = "logit")`
+and `stats::binomial()` all give `"binomial"`. Any other text is returned stripped.
+"""
+function normalize_r_family(family::AbstractString)
+    f = strip(family)
+    # Quoted family name: "binomial" or 'binomial'
+    m = match(r"^([\"'])\s*(.*?)\s*\1$"s, f)
+    m !== nothing && return String(m.captures[2])
+    # Namespace prefix: stats::binomial, stats:::binomial
+    f = replace(f, r"^stats\s*:::?\s*" => "")
+    # Function call: binomial(), binomial(link = "logit")
+    m = match(r"^([A-Za-z.][A-Za-z0-9._]*)\s*(\(.*\))?$"s, f)
+    return m === nothing ? String(f) : String(m.captures[1])
+end
+
 function is_glm_data_correctly_modelled(
         dataref::Base.RefValue{<:Tables.AbstractColumns},
         linting_ctx,
@@ -79,28 +98,30 @@ function is_glm_data_correctly_modelled(
     try
         rhs = extract_capture_value(linting_ctx.parsing_data, "predictor_variables")
         target_variable, _ = process_formula_variables(linting_ctx.target_variable, rhs, dataref[])
-        family = extract_capture_value(linting_ctx.parsing_data, "family")
+        family_code = extract_capture_value(linting_ctx.parsing_data, "family")
+        family = normalize_r_family(family_code)
         tc = filter(!ismissing, getindex(dataref[], target_variable))
         tc_vals = unique(tc)
-        check = true
-        fail_msg = ""
-        if family == "\"binomial\"" || family == "binomial"
-            check &= has_only_these_values([0.0, 1.0])(tc_vals)
-            if !check
-                fail_msg = "\'$family\' family with $(length(tc_vals)) unique target values"
-            end
-        elseif family == "\"poisson\"" || family == "poisson"
-            check &= all(>=(0), tc_vals) && all(isinteger, tc_vals)
-            if !check
-                fail_msg = "\'$family\' family with negative/non-integer target values"
-            end
-        elseif family == "\"Gamma\"" || family == "Gamma"
-            check &= all(>(0), tc_vals)
-            if !check
-                fail_msg = "\'$family\' family with non-positive target values"
-            end
+        if family == "binomial"
+            check = has_only_these_values([0.0, 1.0])(tc_vals)
+            fail_msg = "\'$family\' family with $(length(tc_vals)) unique target values"
+        elseif family == "quasibinomial"
+            check = all(v -> 0 <= v <= 1, tc_vals)
+            fail_msg = "\'$family\' family with target values outside [0, 1]"
+        elseif family == "poisson"
+            check = all(>=(0), tc_vals) && all(isinteger, tc_vals)
+            fail_msg = "\'$family\' family with negative/non-integer target values"
+        elseif family == "quasipoisson"
+            check = all(>=(0), tc_vals)
+            fail_msg = "\'$family\' family with negative target values"
+        elseif family == "Gamma" || family == "inverse.gaussian"
+            check = all(>(0), tc_vals)
+            fail_msg = "\'$family\' family with non-positive target values"
+        elseif family == "gaussian"
+            check = true  # no constraint on the target values
+            fail_msg = ""
         else
-            # No checks for other families
+            return NotAvailableCheck(info = "unknown family \'$family_code\'")
         end
         return check ? PassedCheck() : FailedCheck(info = fail_msg)
     catch e
