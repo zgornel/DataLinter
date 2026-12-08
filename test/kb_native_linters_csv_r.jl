@@ -42,4 +42,33 @@
         @test process_formula_variables(target_variable, rhs, data) == (:x1, [:x2, :x3])
         @test process_formula_variables(Tables.columnindex(data, Symbol(target_variable)), rhs, data) == (:x1, [:x2, :x3])
     end
+
+    @testset "has_duplicates (DL-003)" begin
+        import DataLinter.KnowledgeBaseNative: has_duplicates
+        import DataLinter.LinterCore: PassedCheck, FailedCheck, NotAvailableCheck
+
+        _tbl(; kw...) = Ref(Tables.Columns(NamedTuple(kw)))
+        # In-memory columns
+        @test has_duplicates(_tbl(a = [1, 2, 1], b = ["x", "y", "x"])) isa FailedCheck
+        @test has_duplicates(_tbl(a = [1, 2, 1], b = ["x", "y", "z"])) isa PassedCheck
+        @test has_duplicates(_tbl(a = [1, 2, 3])) isa PassedCheck
+        # `missing` and `NaN` values compare equal to themselves
+        @test has_duplicates(_tbl(a = [missing, 1, missing], b = [NaN, 2.0, NaN])) isa FailedCheck
+        # Matrix-backed table
+        @test has_duplicates(Ref(Tables.table([1 2; 3 4; 1 2]))) isa FailedCheck
+        @test has_duplicates(Ref(Tables.table([1 2; 3 4; 5 6]))) isa PassedCheck
+        # Non-table input
+        @test has_duplicates(Ref([1, 1])) isa NotAvailableCheck
+
+        # From a .csv file, through the data context
+        mktempdir() do dir
+            path = joinpath(dir, "dups.csv")
+            write(path, "a,b\n1,x\n2,y\n1,x\n")
+            datait = DataLinter.LinterCore.build_data_iterator(DataLinter.DataInterface.build_data_context(path))
+            @test has_duplicates(datait.dataref) isa FailedCheck
+            write(path, "a,b\n1,x\n2,y\n1,z\n")
+            datait = DataLinter.LinterCore.build_data_iterator(DataLinter.DataInterface.build_data_context(path))
+            @test has_duplicates(datait.dataref) isa PassedCheck
+        end
+    end
 end
