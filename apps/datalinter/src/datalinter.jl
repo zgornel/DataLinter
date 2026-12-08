@@ -18,7 +18,7 @@ function get_arguments(args::Vector{String})
     s = ArgParseSettings()
     @add_arg_table! s begin
         "input(s)"
-        help = "input(s): file(s) to be linted; Note: only delimited files supported ATM"
+        help = "input(s): data file(s) to be linted (.csv, .tsv, .txt, optionally .gz; .arrow, .feather, .parquet, .json)"
         nargs = '*'  # any number of data inputs
         arg_type = String
         action = :store_arg

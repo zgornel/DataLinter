@@ -109,32 +109,99 @@ struct IOTypeTable <: AbstractTypeTable end
 struct IOTypeDict <: AbstractTypeTable end
 
 
-# Infers from an input string what data type we are dealing with
+"""
+    DataPath(path)
+
+Marks `path` as the path of a data file. The file must exist; its format is
+chosen from its lowercase extension (see `DATA_FILE_EXTENSIONS`).
+"""
+struct DataPath
+    path::String
+end
+DataPath(path::AbstractString) = DataPath(String(path))
+
+"""
+    DataContent(content)
+
+Marks `content` as the data itself: a JSON object (`{...}`) for dict data,
+anything else is parsed as delimited (CSV, TSV, ...) text.
+"""
+struct DataContent
+    content::String
+end
+DataContent(content::AbstractString) = DataContent(String(content))
+
+# File extensions (lowercase) and the data types they are read as
+const DATA_FILE_EXTENSIONS = (
+    ".csv" => CSVTypeTable,
+    ".tsv" => CSVTypeTable,
+    ".txt" => CSVTypeTable,
+    ".csv.gz" => CSVTypeTable,
+    ".tsv.gz" => CSVTypeTable,
+    ".txt.gz" => CSVTypeTable,
+    ".arrow" => ArrowTypeTable,
+    ".feather" => ArrowTypeTable,
+    ".parquet" => ParquetTypeTable,
+    ".json" => IOTypeDict,          # the file content is read and parsed as JSON
+)
+
+const JSON_OBJECT_REGEX = r"^\s*\{.*\}\s*$"s
+
+is_json_object(data::AbstractString) = occursin(JSON_OBJECT_REGEX, data)
+
+"""
+    classify_data_input(data::AbstractString)
+
+Decides whether a string given without `DataPath`/`DataContent` is a path or
+the data itself. Content is a JSON object, text with a line break, or an empty
+string; anything else is taken as a file path, so a mistyped path raises an
+error instead of being linted as one-line CSV.
+"""
+classify_data_input(data::AbstractString) =
+    if isempty(strip(data)) || is_json_object(data) || occursin(r"[\r\n]", data)
+        DataContent(data)
+    else
+        DataPath(data)
+    end
+
+# Infers the data type of an input
 infer_datatype(::Nothing) = nothing
 
 infer_datatype(data) = nothing
 
-infer_datatype(data::AbstractString) = begin
-    try
-        if endswith(data, ".arrow")
-            return ArrowTypeTable
-        elseif endswith(data, ".csv") || endswith(data, "tsv")
-            return CSVTypeTable
-        elseif endswith(data, ".parquet")
-            return ParquetTypeTable
-        elseif startswith(data, r"[\s|\n]*{") && endswith(data, r"}[\s|\n]*$")
-            return IOTypeDict
-        else
-            # We assume data is a String that containts tabular or dict data
-            # This is useful for `datalinterserver` to be able to read
-            # data from HTTP payloads
-            return IOTypeTable
-        end
-        return nothing
-    catch e
-        @debug "Could not infer datatype, this will cause and exit...\n$e"
-        nothing
+infer_datatype(data::AbstractString) = infer_datatype(classify_data_input(data))
+
+infer_datatype(data::DataContent) = is_json_object(data.content) ? IOTypeDict : IOTypeTable
+
+infer_datatype(data::DataPath) = begin
+    filename = lowercase(basename(data.path))
+    # longest matching extension first, so that ".csv.gz" wins over ".gz"
+    for (ext, datatype) in sort(collect(DATA_FILE_EXTENSIONS), by = p -> -length(p.first))
+        endswith(filename, ext) && return datatype
     end
+    supported = join(first.(DATA_FILE_EXTENSIONS), ", ")
+    throw(ArgumentError("Unsupported data file extension for \"$(data.path)\". Supported: $supported."))
+end
+
+"""
+    resolve_data_input(data)
+
+Returns the input to pass to a data plugin and its data type. Paths must
+point to an existing file.
+"""
+resolve_data_input(data::AbstractString) = resolve_data_input(classify_data_input(data))
+
+resolve_data_input(data::DataContent) = (data.content, infer_datatype(data))
+
+resolve_data_input(data::DataPath) = begin
+    datatype = infer_datatype(data)
+    if !isfile(data.path)
+        throw(ArgumentError("Data file not found: \"$(data.path)\"."))
+    end
+    if datatype === IOTypeDict
+        return (read(data.path, String), datatype)  # JSON file, plugin parses content
+    end
+    return (data.path, datatype)
 end
 
 
@@ -145,6 +212,13 @@ Builds a data context object using `data` and `code` if available. The
 data context represents a context in which the linter runs: the data
 it lints and optionally, the `code` associated to the `data` i.e. some
 algorithm that will be applied on that data.
+
+`data` can be a table, a dict, `nothing` (code-only linting) or a string.
+Wrap a string in `DataPath` or `DataContent` to say whether it is a file
+path or the data itself. A bare string is content if it is a JSON object,
+contains a line break or is empty, and a file path otherwise. A path must
+exist and have a supported extension (`DATA_FILE_EXTENSIONS`), or an
+`ArgumentError` is thrown.
 
 # Examples
 ```julia
@@ -168,13 +242,14 @@ julia> config = DataLinter.LinterCore.load_config("./test/test_config.toml");
 ```
 """
 function build_data_context(; data = nothing, code = nothing, kwargs...)
-    datatype = infer_datatype(data)
     if isnothing(data)
-        build_data_context(data, code; kwargs...)  # calls code-only method
-    elseif isnothing(code)
-        build_data_context(data, datatype; kwargs...)  # implemented in plugins
+        return build_data_context(data, code; kwargs...)  # calls code-only method
+    end
+    input, datatype = resolve_data_input(data)
+    if isnothing(code)
+        build_data_context(input, datatype; kwargs...)  # implemented in plugins
     else
-        build_data_context(data, code, datatype; kwargs...)  # implemented in plugins
+        build_data_context(input, code, datatype; kwargs...)  # implemented in plugins
     end
 end
 
@@ -182,8 +257,9 @@ end
 build_data_context(::Nothing, code; kwargs...) = CodeContext(; code)
 
 # Generic methods, call kwarg-only `build_data_context`
-build_data_context(data::AbstractString; kwargs...) = build_data_context(; data, kwargs...)
-build_data_context(data::AbstractString, code; kwargs...) = build_data_context(; data, code, kwargs...)
+const StringDataInput = Union{AbstractString, DataPath, DataContent}
+build_data_context(data::StringDataInput; kwargs...) = build_data_context(; data, kwargs...)
+build_data_context(data::StringDataInput, code; kwargs...) = build_data_context(; data, code, kwargs...)
 
 # Specific methods, get called by plugin-implemented methods
 build_data_context(data::T, code) where {T <: Tables.AbstractColumns} = CodeAndDataContext(; data, code)
