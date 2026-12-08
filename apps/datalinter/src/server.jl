@@ -18,7 +18,8 @@ using CSV
 const DEFAULT_LOG_LEVEL = Logging.Info
 const SERVER_HTTP_PORT = 10000
 const LOCALHOST_IP = "127.0.0.1"
-const ERROR_IN_REQ_HANDLING = -1
+const SUPPORTED_OUTPUT_TYPES = (:text, :json)
+const MAX_ERROR_DETAIL_LENGTH = 300
 
 # Linting request values
 const DEFAULT_LINTERS = ["all"]
@@ -193,20 +194,124 @@ make_http_response(::Nothing, args...) = HTTP.Response(501, ["Access-Control-All
 # All OK, send request to search server and get response
 make_http_response(output::String, args...) = HTTP.Response(200, ["Access-Control-Allow-Origin" => "*", "Status" => "OK"], body = output)
 
-# Either something went wrong or server was killed
-make_http_response(output::Int, args...) = if output == 0
-    # Server was killed
-    HTTP.Response(200, ["Access-Control-Allow-Origin" => "*", "Status" => "OK"], body = "")
-elseif output == ERROR_IN_REQ_HANDLING
-    # Error in request
-    body = JSON.json(Dict("error" => "Bad request", "message" => "Failure in processing request."))
-    HTTP.Response(400, ["Access-Control-Allow-Origin" => "*", "Status" => "ERROR"], body = body)
-else
-    # Failsafe (should not ever arrive here)
-    HTTP.Response(400, ["Access-Control-Allow-Origin" => "*"], body = "")
+# Server was killed
+make_http_response(output::Int, args...) = HTTP.Response(200, ["Access-Control-Allow-Origin" => "*", "Status" => "OK"], body = "")
+
+# Something went wrong: the client sent a bad request (4xx) or the server failed (5xx)
+struct ErrorResult
+    status::Int
+    message::String
 end
 
-make_http_response(output, args...) = HTTP.Response(400, ["Access-Control-Allow-Origin" => "*"], body = "") # Failsafe (should not ever arrive here)
+make_http_response(err::ErrorResult, args...) = begin
+    error_name = err.status < 500 ? "Bad request" : "Internal server error"
+    body = JSON.json(Dict("error" => error_name, "message" => err.message))
+    HTTP.Response(
+        err.status,
+        ["Access-Control-Allow-Origin" => "*", "Content-Type" => "application/json", "Status" => "ERROR"],
+        body = body
+    )
+end
+
+# Failsafe (should not ever arrive here)
+make_http_response(output, args...) = make_http_response(ErrorResult(500, "Unexpected handler result."))
+
+
+# Raised for problems with the request content; becomes an HTTP 400
+struct RequestError <: Exception
+    message::String
+end
+
+Base.showerror(io::IO, e::RequestError) = print(io, "RequestError: ", e.message)
+
+# First line of an exception's message, shortened, to report to the client
+function short_error_message(e)
+    msg = first(split(sprint(showerror, e), '\n'))
+    return length(msg) > MAX_ERROR_DETAIL_LENGTH ? first(msg, MAX_ERROR_DETAIL_LENGTH) * "…" : msg
+end
+
+# Returns `obj[key]`, or `default` if the key is absent or null. Throws a
+# `RequestError` if the value is not of type `T`; `what` describes the field.
+function get_typed(obj::AbstractDict, key, ::Type{T}, default, what) where {T}
+    value = get(obj, key, nothing)
+    isnothing(value) && return default
+    value isa T || throw(RequestError("$what must be $(json_type_name(T)), got $(json_type_name(typeof(value)))."))
+    return value
+end
+
+json_type_name(::Type{<:AbstractDict}) = "an object"
+json_type_name(::Type{<:AbstractVector}) = "an array"
+json_type_name(::Type{<:AbstractString}) = "a string"
+json_type_name(::Type{Bool}) = "a boolean"
+json_type_name(::Type{<:Number}) = "a number"
+json_type_name(::Type{Nothing}) = "null"
+json_type_name(::Type{Integer}) = "a boolean or an integer"  # Bool <: Integer
+json_type_name(::Type) = "of a different type"
+
+function get_required_object(obj::AbstractDict, key, what)
+    haskey(obj, key) || throw(RequestError("Missing \"$key\" key in $what."))
+    value = obj[key]
+    value isa AbstractDict || throw(RequestError("\"$key\" must be an object, got $(json_type_name(typeof(value)))."))
+    return value
+end
+
+# Parses and validates the request body; throws `RequestError` on any problem
+function parse_linting_request(body::AbstractString)
+    request = try
+        JSON.parse(body)
+    catch e
+        throw(RequestError("Request body is not valid JSON: $(short_error_message(e))"))
+    end
+    request isa AbstractDict ||
+        throw(RequestError("Request body must be a JSON object, got $(json_type_name(typeof(request)))."))
+    linter_input = get_required_object(request, "linter_input", "request")
+    ctx = get_required_object(linter_input, "context", "\"linter_input\"")
+    opts = get_required_object(linter_input, "options", "\"linter_input\"")
+
+    # Context
+    data = get_typed(ctx, "data", AbstractString, "", "\"context.data\"")
+    code = get_typed(ctx, "code", AbstractString, "", "\"context.code\"")
+    delim = get_typed(ctx, "data_delim", AbstractString, DEFAULT_DATA_DELIM, "\"context.data_delim\"")
+    delim isa AbstractString && isempty(delim) && throw(RequestError("\"context.data_delim\" must not be empty."))
+    header = get_typed(ctx, "data_header", Integer, DEFAULT_DATA_HEADER, "\"context.data_header\"")
+    header isa Bool || header >= 0 || throw(RequestError("\"context.data_header\" must not be negative."))
+    linters = get_typed(ctx, "linters", AbstractVector, DEFAULT_LINTERS, "\"context.linters\"")
+    all(l -> l isa AbstractString, linters) || throw(RequestError("\"context.linters\" must be an array of strings."))
+    linters = String.(linters)
+
+    # Options
+    output_type_str = get_typed(opts, "output_type", AbstractString, string(DEFAULT_OUTPUT_TYPE), "\"options.output_type\"")
+    output_type = Symbol(output_type_str)
+    output_type in SUPPORTED_OUTPUT_TYPES ||
+        throw(RequestError("Unsupported \"options.output_type\" $(repr(output_type_str)); use one of: $(join(repr.(string.(SUPPORTED_OUTPUT_TYPES)), ", "))."))
+    show_passing = get_typed(opts, "show_passing", Bool, DEFAULT_SHOW_PASSING, "\"options.show_passing\"")
+    show_stats = get_typed(opts, "show_stats", Bool, DEFAULT_SHOW_STATS, "\"options.show_stats\"")
+    show_na = get_typed(opts, "show_na", Bool, DEFAULT_SHOW_NA, "\"options.show_na\"")
+    pretty_print = get_typed(opts, "pretty_print", Bool, DEFAULT_PRETTY_PRINT, "\"options.pretty_print\"")
+
+    return (; data, code, delim, header, linters, output_type, show_passing, show_stats, show_na, pretty_print)
+end
+
+# Builds the data context; failures caused by the request data become a `RequestError`
+function build_request_data_context(data, code; delim, header)
+    datatype = DataLinter.DataInterface.infer_datatype(data)
+    is_file_type = datatype in (
+        DataLinter.DataInterface.CSVTypeTable,
+        DataLinter.DataInterface.ArrowTypeTable,
+        DataLinter.DataInterface.ParquetTypeTable,
+    )
+    if is_file_type && !isfile(data)
+        throw(RequestError("Data file $(repr(data)) not found."))
+    end
+    @debug "Building $(ifelse(isempty(code), "data", "data+code")) context ..."
+    return try
+        DataLinter.DataInterface.build_data_context(data, code; delim, header)
+    catch e
+        hint = datatype === DataLinter.DataInterface.IOTypeDict ?
+            " (expected a JSON object mapping each name to [csv_text, header, delim])" : ""
+        throw(RequestError("Could not load \"context.data\"$hint: $(short_error_message(e))"))
+    end
+end
 
 
 # Actual request handlers
@@ -223,65 +328,35 @@ end
 
 linting_handler_wrapper(config, kb) = (req::HTTP.Request) -> begin
     @debug "HTTP request $(req.target) received."
-    _request = try
-        JSON.parse(String(req.body))
-    catch e
-        @debug "Could not parse HTTP request\n$e"
-        return ERROR_IN_REQ_HANDLING
-    end
-
-    #JSON validation
-    if !haskey(_request, "linter_input")
-        @error "Missing \"linter_input\" key"
-        return ERROR_IN_REQ_HANDLING
-    end
-    if !haskey(_request["linter_input"], "context")
-        @error "Missing \"context\" key"
-        return ERROR_IN_REQ_HANDLING
-    end
-    if !haskey(_request["linter_input"], "options")
-        @error "Missing \"options\" key"
-        return ERROR_IN_REQ_HANDLING
-    end
-    ctx = _request["linter_input"]["context"]
-    opts = _request["linter_input"]["options"]
-
-    # Build data context directly from request data information
-    @debug "Building $(ifelse(isempty(get(ctx, "code", "")), "data", "data+code")) context ..."
-    data_ctx = DataLinter.DataInterface.build_data_context(
-        get(ctx, "data", ""),
-        get(ctx, "code", "");
-        delim = get(ctx, "data_delim", DEFAULT_DATA_DELIM),
-        header = get(ctx, "data_header", DEFAULT_DATA_HEADER)
-    )
-
-    @debug "Data context loaded and succesfully:\n$data_ctx"
-
-    # Read code and options from request
-    linters = get(ctx, "linters", DEFAULT_LINTERS)
-    output_type = Symbol(get(opts, "output_type", DEFAULT_OUTPUT_TYPE))
-    show_passing = get(opts, "show_passing", DEFAULT_SHOW_PASSING)
-    show_stats = get(opts, "show_stats", DEFAULT_SHOW_STATS)
-    show_na = get(opts, "show_na", DEFAULT_SHOW_NA)
-    pretty_print = get(opts, "pretty_print", DEFAULT_PRETTY_PRINT)
-    buffer = IOBuffer()
     try
-        lintout = fetch(Threads.@spawn :default DataLinter.lint(data_ctx, kb; config, linters))
-        process_output(lintout; output_type, buffer, show_passing, show_stats, show_na, pretty_print)
-        string_buf = read(seekstart(buffer), String)
-        if output_type == :text
-            return JSON.json(Dict("linting_output" => string_buf))
-        elseif output_type == :json
-            return string_buf
+        return handle_linting_request(req, config, kb)
+    catch err
+        e = err isa TaskFailedException ? err.task.exception : err  # linting runs in a task
+        if e isa RequestError
+            @info "Bad linting request: $(e.message)"
+            return ErrorResult(400, e.message)
         else
-            # If HTML output type support is to be added,
-            # it should be done here with another elseif branch
-            @error "Unsupported output type '$output_type'"
-            return ERROR_IN_REQ_HANDLING
+            @error "Linting error: $(short_error_message(e))"
+            return ErrorResult(500, "Linting failed: $(short_error_message(e))")
         end
-    catch e
-        @error "Linting error: $e"
-        return ERROR_IN_REQ_HANDLING
+    end
+end
+
+function handle_linting_request(req::HTTP.Request, config, kb)
+    r = parse_linting_request(String(req.body))
+    data_ctx = build_request_data_context(r.data, r.code; r.delim, r.header)
+    @debug "Data context loaded succesfully:\n$data_ctx"
+
+    lintout = fetch(Threads.@spawn :default DataLinter.lint(data_ctx, kb; config, r.linters))
+    buffer = IOBuffer()
+    process_output(lintout; r.output_type, buffer, r.show_passing, r.show_stats, r.show_na, r.pretty_print)
+    string_buf = read(seekstart(buffer), String)
+    # If HTML output type support is to be added, add it to
+    # SUPPORTED_OUTPUT_TYPES and handle it here
+    if r.output_type == :text
+        return JSON.json(Dict("linting_output" => string_buf))
+    else  # :json
+        return string_buf
     end
 end
 
