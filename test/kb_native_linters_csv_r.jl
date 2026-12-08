@@ -42,4 +42,49 @@
         @test process_formula_variables(target_variable, rhs, data) == (:x1, [:x2, :x3])
         @test process_formula_variables(Tables.columnindex(data, Symbol(target_variable)), rhs, data) == (:x1, [:x2, :x3])
     end
+
+    @testset "check_binomial_target" begin
+        import DataLinter.KnowledgeBaseNative: check_binomial_target
+        fam = "binomial"
+        # Valid targets
+        @test first(check_binomial_target([0.0, 1.0], fam))
+        @test first(check_binomial_target([1, 0], fam))
+        @test first(check_binomial_target([true, false], fam))
+        @test first(check_binomial_target([0.0, 0.25, 0.5, 1.0], fam))  # proportions
+        @test first(check_binomial_target(["yes", "no"], fam))
+        @test first(check_binomial_target([:a, :b], fam))
+        # Invalid targets
+        @test !first(check_binomial_target([1, 2], fam))
+        @test !first(check_binomial_target([-0.5, 0.5], fam))
+        @test !first(check_binomial_target(["a", "b", "c"], fam))
+        @test !first(check_binomial_target([], fam))
+        # Single class is reported separately
+        check, msg = check_binomial_target([1.0], fam)
+        @test !check && occursin("single target class", msg)
+        check, msg = check_binomial_target(["yes"], fam)
+        @test !check && occursin("single target class", msg)
+    end
+
+    @testset "R_glm_modelling (binomial)" begin
+        import DataLinter.LinterCore: PassedCheck, FailedCheck
+        TEST_PATH = abspath(dirname(@__FILE__))
+        config = DataLinter.LinterCore.load_config(joinpath(TEST_PATH, "test_config.toml"))
+        code = "m <- glm(y ~ x, data = df, family = binomial)"
+        function glm_result(ycol)
+            mktempdir() do dir
+                path = joinpath(dir, "data.csv")
+                write(path, "y,x\n" * join(["$y,$i" for (i, y) in enumerate(ycol)], "\n") * "\n")
+                ctx = DataLinter.DataInterface.build_data_context(path, code)
+                out = DataLinter.lint(ctx, nothing; config = config)
+                results = [r for ((l, _), r) in out if l.name == :R_glm_modelling]
+                return only(results)
+            end
+        end
+        @test glm_result(["yes", "no", "no", "yes", "", "no"]) isa PassedCheck
+        @test glm_result([0, 1, 1, 0, 1, 0]) isa PassedCheck
+        @test glm_result([0.1, 0.5, 0.9, 1.0, 0.0, 0.3]) isa PassedCheck
+        @test glm_result([1, 1, 1, 1, 1, 1]) isa FailedCheck
+        @test glm_result([1, 2, 1, 2, 1, 2]) isa FailedCheck
+        @test glm_result(["a", "b", "c", "a", "b", "c"]) isa FailedCheck
+    end
 end
