@@ -56,6 +56,10 @@ function get_server_commandline_arguments(args::Vector{String})
         help = "priming code file path"
         default = ""
         arg_type = String
+        "--max-concurrent-lints"
+        help = "maximum number of lint requests processed at once; 0 means one per thread of the default pool (start with `-t auto` or JULIA_NUM_THREADS=auto for more than one)"
+        arg_type = Int
+        default = 0
         "--log-level"
         help = "logging level"
         default = "error"
@@ -162,27 +166,38 @@ function real_main()
     #######################
     # Start I/O server(s) #
     # ################### #
-    linting_server(http_ip, http_port; config, kb)
+    linting_server(http_ip, http_port; config, kb, max_concurrent_lints = args["max-concurrent-lints"])
     return 0
 end
 
 
-function linting_server(addr = LOCALHOST_IP, port = SERVER_HTTP_PORT; config = nothing, kb = nothing)
+function linting_server(addr = LOCALHOST_IP, port = SERVER_HTTP_PORT; config = nothing, kb = nothing, max_concurrent_lints = 0)
     #Checks
     if port <= 0
         @error "HTTP port $(repr(port)) is not valid. Exiting..."
         return 2
     end
+    if max_concurrent_lints < 0
+        @error "Maximum concurrent lints $(repr(max_concurrent_lints)) is not valid. Exiting..."
+        return 2
+    end
+
+    # Linting is CPU-bound and runs in the :default thread pool. With one thread
+    # there, requests are processed one after the other.
+    nthreads = Threads.nthreads(:default)
+    nthreads == 1 && @warn "One thread in the default pool: lint requests will run one at a time. Start with `-t auto` or JULIA_NUM_THREADS=auto."
+    max_concurrent_lints = ifelse(max_concurrent_lints == 0, nthreads, max_concurrent_lints)
+    lint_slots = Base.Semaphore(max_concurrent_lints)
 
     # Define REST endpoints to dispatch to "service" functions
     ROUTER = HTTP.Router()
     HTTP.register!(ROUTER, "GET", "/**", make_http_response ∘ noop_req_handler)
     HTTP.register!(ROUTER, "GET", "/api/kill", make_http_response ∘ kill_req_handler)
     HTTP.register!(ROUTER, "POST", "/**", make_http_response ∘ noop_req_handler)
-    HTTP.register!(ROUTER, "POST", "/api/lint", make_http_response ∘ linting_handler_wrapper(config, kb))
+    HTTP.register!(ROUTER, "POST", "/api/lint", make_http_response ∘ linting_handler_wrapper(config, kb, lint_slots))
 
     # Start serving requests
-    @info "• Data linting server online @$addr:$port..."
+    @info "• Data linting server online @$addr:$port ($nthreads default threads, at most $max_concurrent_lints concurrent lints)..."
     return HTTP.serve(ROUTER, addr, port; read_timeout = 60)
 end
 
@@ -221,10 +236,20 @@ kill_req_handler(req::HTTP.Request) = begin
     return 0
 end
 
-linting_handler_wrapper(config, kb) = (req::HTTP.Request) -> begin
+# HTTP.jl runs every connection handler in the :interactive thread pool, so CPU-bound
+# work there delays all other requests. Parsing, linting and formatting all run in a
+# task in the :default pool instead; `lint_slots` bounds how many run at once (DL-090).
+linting_handler_wrapper(config, kb, lint_slots::Base.Semaphore) = (req::HTTP.Request) -> begin
     @debug "HTTP request $(req.target) received."
+    body = req.body
+    return Base.acquire(lint_slots) do
+        fetch(Threads.@spawn :default handle_linting_request(body, config, kb))
+    end
+end
+
+function handle_linting_request(body, config, kb)
     _request = try
-        JSON.parse(String(req.body))
+        JSON.parse(String(body))
     catch e
         @debug "Could not parse HTTP request\n$e"
         return ERROR_IN_REQ_HANDLING
@@ -266,7 +291,7 @@ linting_handler_wrapper(config, kb) = (req::HTTP.Request) -> begin
     pretty_print = get(opts, "pretty_print", DEFAULT_PRETTY_PRINT)
     buffer = IOBuffer()
     try
-        lintout = fetch(Threads.@spawn :default DataLinter.lint(data_ctx, kb; config, linters))
+        lintout = DataLinter.lint(data_ctx, kb; config, linters)
         process_output(lintout; output_type, buffer, show_passing, show_stats, show_na, pretty_print)
         string_buf = read(seekstart(buffer), String)
         if output_type == :text
