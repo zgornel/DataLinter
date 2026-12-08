@@ -149,5 +149,8 @@
         numeric_scale_threshold = 100
 
     [parameters.R_near_zero_variance_predictors]
-        variance_threshold = 0.0001
+        # caret::nearZeroVar criteria: flags a predictor if it has a single distinct value, or if
+        # (most common / second most common frequency) > freq_cut AND (% of distinct values) <= unique_cut
+        freq_cut = 19.0  # 95/5
+        unique_cut = 10
         algorithms = ["lm", "glm", "glmmTMB"]
