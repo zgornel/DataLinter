@@ -28,6 +28,33 @@
         @test high_vif(data, LintingContext(target_variable = 4)) isa PassedCheck
         @test high_vif(data, LintingContext(target_variable = "x2")) isa FailedCheck
         @test high_vif(data, LintingContext()) isa FailedCheck
+
+        # Constant columns are ignored; tables with no more rows than columns are not checked
+        @test high_vif(ref(x1 = x1, k = fill(3.0, n), x2 = x2, x3 = x3), nothing) isa PassedCheck
+        @test high_vif(ref(x1 = x1[1:2], x2 = x2[1:2]), nothing) isa NotAvailableCheck
+    end
+
+    @testset "vif_colinearity detects all perfect colinearity (DL-073)" begin
+        # deterministic pseudo-random values in [-0.5, 0.5)
+        noise(seed) = [mod(sin(i * seed * 12.9898) * 43758.5453, 1.0) - 0.5 for i in 1:n]
+        missed = 0
+        for seed in 1:200
+            x, y = noise(seed), noise(seed + 1000)
+            for c in (x .+ y, 2 .* x .+ 3, x .- 0.5 .* y)
+                missed += !(high_vif(ref(x = x, y = y, c = c), nothing) isa FailedCheck)
+            end
+            missed += !(high_vif(ref(x = x, y = y), nothing) isa PassedCheck)
+        end
+        @test missed == 0
+
+        # The same values give the same result whatever the file format
+        data_path = joinpath(dirname(@__FILE__), "data")
+        results = map(["correlated_data.csv", "correlated_data.arrow", "correlated_data.parquet"]) do file
+            data = DataLinter.DataInterface.get_context_data(DataLinter.DataInterface.build_data_context(joinpath(data_path, file)))
+            high_vif(Ref(data), nothing)
+        end
+        @test all(r -> r isa FailedCheck, results)
+        @test allequal(map(r -> r.info, results))
     end
 
     @testset "cnc_colinearity with non-numeric columns" begin
