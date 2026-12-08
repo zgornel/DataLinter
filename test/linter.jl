@@ -45,4 +45,22 @@
         @test LC.reconcile_contexts(nothing, config_ctx) == config_ctx
         @test LC.reconcile_contexts(nothing, nothing) == nothing
     end
+    @testset "lint: failing code-only linter does not abort run" begin
+        TEST_PATH = abspath(dirname(@__FILE__))
+        R_LINTERS = DataLinter.KnowledgeBaseNative.R_BASELINE_LINTERS
+        idx = findfirst(nt -> nt.name == :R_code_only_dummy_linter, R_LINTERS)
+        original = R_LINTERS[idx]
+        R_LINTERS[idx] = merge(original, (f = (args...; kwargs...) -> error("boom"),))
+        try
+            config = LC.load_config(joinpath(TEST_PATH, "test_code_only_dummy_linter.toml"))
+            code = read(joinpath(TEST_PATH, "code", "r_snippet_imbalanced.r"), String)
+            ctx = DataLinter.DataInterface.build_data_context(nothing, code)
+            out = DataLinter.lint(ctx, nothing; config = config)
+            results = [r for ((l, loc), r) in out if l.name == :R_code_only_dummy_linter && loc == "code"]
+            @test length(results) == 1
+            @test only(results) isa LC.NotAvailableCheck
+        finally
+            R_LINTERS[idx] = original
+        end
+    end
 end
