@@ -42,4 +42,37 @@
         @test process_formula_variables(target_variable, rhs, data) == (:x1, [:x2, :x3])
         @test process_formula_variables(Tables.columnindex(data, Symbol(target_variable)), rhs, data) == (:x1, [:x2, :x3])
     end
+
+    @testset "Numeric scale imbalance (DL-013)" begin
+        import DataLinter.LinterCore: Linter, build_linting_context, PassedCheck, FailedCheck
+        import DataLinter.KnowledgeBaseNative: R_BASELINE_LINTERS, check_numeric_scale_imbalance
+        _linter = Linter(; only(filter(l -> l.name == :R_numeric_scale_imbalance, R_BASELINE_LINTERS))...)
+        code = "m <- lm(y ~ x1 + x2 + x3, data = d)"
+        ctx = build_linting_context(code, _linter)
+        n = 200
+        _check(cols) = check_numeric_scale_imbalance(Ref(Tables.Columns(cols)), ctx)
+
+        # A constant predictor does not make the others fail
+        cols = Dict{Symbol, AbstractVector}(
+            :y => collect(1.0:n),
+            :x1 => fill(3.0, n),
+            :x2 => collect(range(0, 1; length = n)),
+            :x3 => collect(range(0, 10; length = n)),
+        )
+        @test _check(cols) isa PassedCheck
+
+        # A large-scale column with missing values is checked
+        x3 = Union{Missing, Float64}[collect(range(0, 1.0e6; length = n))...]
+        x3[1] = missing
+        cols[:x3] = x3
+        result = _check(cols)
+        @test result isa FailedCheck
+        @test occursin("x3", result.info)
+        @test !occursin("x2", result.info)
+
+        # All predictors constant
+        cols[:x2] = fill(1.0, n)
+        cols[:x3] = Union{Missing, Float64}[missing; fill(2.0, n - 1)]
+        @test _check(cols) isa PassedCheck
+    end
 end
