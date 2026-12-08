@@ -197,23 +197,21 @@ has_uncommon_signs(::T, args...; kwargs...) where {T} = NotAvailableCheck(nothin
 
 function has_uncommon_signs(::Type{<:NumericEltype}, v, vm, name, args...; kwargs...)
     sgns = sign.(vm)
-    zs = sum(sgns .== 0)
-    negs = sum(sgns .< 0)
-    poss = sum(sgns .> 0)
-    nans = sum(sgns .== NaN)
+    n = length(sgns)
+    zs = count(==(0), sgns)
+    negs = count(<(0), sgns)
+    poss = count(>(0), sgns)
+    nans = count(isnan, sgns)
     # dataset dimension range => max number of positive, negative, zeros, NaNs
     # that may count as uncommon signs given the dimension of the data
     # i.e. if the dataset has 100 samples one '-', '+' or 'NaN' would trigger the linter
     ranges = [
         1:1000 => 2,
         1001:100_000 => 5,
-        100_000:1_000_000 => 10,
+        100_001:1_000_000 => 10,
     ]
-    r_outlier = try
-        first(v for (k, v) in ranges if length(v) in k)
-    catch # bounds error, many samples
-        20
-    end
+    idx = findfirst(r -> n in first(r), ranges)
+    r_outlier = isnothing(idx) ? 20 : last(ranges[idx])  # 20 for > 1_000_000 samples
     if any(cnt in 1:r_outlier for cnt in (zs, negs, poss, nans))
         return FailedCheck(nothing)
     else
