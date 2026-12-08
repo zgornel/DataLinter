@@ -134,8 +134,12 @@ end
 
 
 function has_duplicates(dataref::Base.RefValue{<:Tables.AbstractColumns}, args...; kwargs...)
-    _rows = Tables.rows(dataref[])
-    if length(unique(hash(r) for r in _rows)) != length(_rows)
+    # Compare row *values*: hashing the row object itself includes its row
+    # index, which makes every row unique. `allunique` uses `isequal`, so
+    # `missing` and `NaN` values compare equal to themselves.
+    _cols = Tables.columnnames(dataref[])
+    _row_values = (Tuple(Tables.getcolumn(r, c) for c in _cols) for r in Tables.rows(dataref[]))
+    if !allunique(_row_values)
         return FailedCheck(nothing)
     else
         return PassedCheck(nothing)
