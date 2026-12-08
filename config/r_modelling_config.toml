@@ -42,6 +42,7 @@
     R_colinearity_with_target = true
 
     R_sample_size_adequacy = true
+    R_lm_sample_size_adequacy = true
     R_variables_present_in_data = true
     R_high_cardinality_categoricals = true
     R_numeric_scale_imbalance = true

@@ -68,7 +68,8 @@ Full example configs are in the [config](https://github.com/zgornel/DataLinter/t
 |`R_glmmTMB_binomial_modelling`|Validates link parameter for binomial family in `glmmTMB`|glmmTMB binomial|`acceptable_link_values`|
 |`R_glm_modelling`|Ensures correct target variable values and family agrement in `glm`|Logistic regression|-|
 |`R_colinearity_with_target`|Detects whether any predictor variable is highly colinear with the target|Regression algorithms|`threshold`, `algorithms`|
-|`R_sample_size_adequacy`|Checks that the number of observations and predictors have stable ratios|Regression algorithms|`epv_threshold`, `algorithms`|
+|`R_sample_size_adequacy`|Checks that the number of observations and predictors have stable ratios: events per variable (EPV) for `binomial` and `quasibinomial` families, [Green, 1991] rule of thumb for other families|Regression algorithms with a `family=` argument|`epv_threshold`, `algorithms`|
+|`R_lm_sample_size_adequacy`|Checks that the number of observations and predictors have stable ratios, using the [Green, 1991] rule of thumb|`lm`| |
 |`R_variables_present_in_data`|Checks that variables present in the formula are also present in the data as columns|Regression algorithms| |
 |`R_high_cardinality_categoricals`|Checks for categorical predictors with too many unique levels relative to sample size|Regression algorithms|`threshold`, `algorithms`|
 |`R_numeric_scale_imbalance`|Detects numeric predictors with vastly different magnitudes/scales|Regression algorithms|`numeric_scale_threshold`|

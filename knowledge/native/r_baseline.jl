@@ -65,7 +65,7 @@ function is_glmmTMB_data_correctly_modelled(
         rhs = extract_capture_value(linting_ctx.parsing_data, "predictor_variables")
         target_variable, predictor_variables = process_formula_variables(linting_ctx.target_variable, rhs, dataref[])
         link_type = extract_capture_value(linting_ctx.parsing_data, "link_type")
-        tc = getindex(dataref[], target_variable)
+        tc = skipmissing(getindex(dataref[], target_variable))  # R drops rows with missing values
         nvars = length(unique(tc))
         if nvars == 2
             acceptable_link_values_strings = ["\"$v\"" for v in acceptable_link_values]
@@ -222,7 +222,36 @@ check_colinearity_with_target(dataref, args...; kwargs...) = NotAvailableCheck()
 
 const SAMPLE_SIZE_ALGORITHMS = ["lm", "glm", "glmmTMB"]
 const EPV_THRESHOLD = 10
+const BINARY_FAMILIES = ["binomial", "quasibinomial"]
 
+# Events per variable (EPV) rule for binary targets; `tc` holds the non-missing target values
+function _sample_size_epv(tc, n_predictors, family, epv_threshold)
+    classes = unique(tc)
+    if length(classes) > 2
+        return NotAvailableCheck(info = "'$family' family with $(length(classes)) unique target values, EPV not computed")
+    end
+    # A single class has no events
+    n_events = length(classes) == 2 ? minimum(count(isequal(c), tc) for c in classes) : 0
+    epv = n_events / n_predictors
+    if epv > epv_threshold
+        return PassedCheck(info = "EPV=$(repr(epv, context = :compact => true)), higher than $epv_threshold")
+    else
+        return FailedCheck(info = "EPV=$(repr(epv, context = :compact => true)), lower than $epv_threshold")
+    end
+end
+
+# Rule of thumb for linear models [Green, 1991]
+function _sample_size_green(n_rows, n_predictors)
+    min_n_liberal = 50 + 8 * n_predictors
+    min_n_conservative = 104 + n_predictors
+    if n_rows >= min_n_liberal && n_rows >= min_n_conservative
+        return PassedCheck(info = "$n_rows samples pass [Green, 1991] rule of thumb")
+    else
+        return FailedCheck(info = "$n_rows samples did not pass [Green, 1991] rule of thumb")
+    end
+end
+
+# Sample size check for models with a `family` argument: EPV for binary families, Green rule otherwise
 function check_sample_size_adequacy(
         dataref::Base.RefValue{<:Tables.AbstractColumns},
         linting_ctx,
@@ -233,32 +262,17 @@ function check_sample_size_adequacy(
     try
         rhs = extract_capture_value(linting_ctx.parsing_data, "predictor_variables")
         target_variable, predictor_variables = process_formula_variables(linting_ctx.target_variable, rhs, dataref[])
-        tc = getindex(dataref[], target_variable)
+        tc = collect(skipmissing(getindex(dataref[], target_variable)))  # R drops rows with missing values
         alg = extract_capture_value(linting_ctx.parsing_data, "algorithm")
-        n_rows = Tables.rowcount(dataref[])
-        n_predictors = length(predictor_variables)
-        n_per_predictor = n_rows / n_predictors
-        if alg ∈ algorithms
-            if has_only_these_values([0.0, 1.0])(tc) # Binomial case
-                n_events = min(sum(tc .== 1.0), sum(tc .== 0.0))
-                epv = n_events / n_predictors
-                if epv > epv_threshold
-                    return PassedCheck(info = "EPV=$(repr(epv, context = :compact => true)), higher than $epv_threshold")
-                else
-                    return FailedCheck(info = "EPV=$(repr(epv, context = :compact => true)), lower than $epv_threshold")
-                end
-            else  # linear case
-                min_n_liberal = 50 + 8 * n_predictors  # Green 1991
-                min_n_conservative = 104 + n_predictors # Green 1991
-                pass_rule_of_thumb = n_rows >= min_n_liberal && n_rows >= min_n_conservative
-                if pass_rule_of_thumb
-                    return PassedCheck(info = "$n_rows samples pass [Green, 1991] rule of thumb")
-                else
-                    return FailedCheck(info = "$n_rows samples did not pass [Green, 1991] rule of thumb")
-                end
-            end
-        else
+        if alg ∉ algorithms
             return NotAvailableCheck(info = "unknown algorithm '$alg'")
+        end
+        family = normalize_r_family(extract_capture_value(linting_ctx.parsing_data, "family"))
+        n_predictors = length(predictor_variables)
+        if family ∈ BINARY_FAMILIES
+            return _sample_size_epv(tc, n_predictors, family, epv_threshold)
+        else
+            return _sample_size_green(length(tc), n_predictors)
         end
     catch e
         @debug "check_sample_size_adequacy: Failed\n$e"
@@ -267,6 +281,26 @@ function check_sample_size_adequacy(
 end
 
 check_sample_size_adequacy(dataref, args...; kwargs...) = NotAvailableCheck()
+
+# Sample size check for linear models (`lm`), Green rule
+function check_lm_sample_size_adequacy(
+        dataref::Base.RefValue{<:Tables.AbstractColumns},
+        linting_ctx,
+        args...;
+        kwargs...
+    )
+    try
+        rhs = extract_capture_value(linting_ctx.parsing_data, "predictor_variables")
+        target_variable, predictor_variables = process_formula_variables(linting_ctx.target_variable, rhs, dataref[])
+        n_rows = count(!ismissing, getindex(dataref[], target_variable))  # R drops rows with missing values
+        return _sample_size_green(n_rows, length(predictor_variables))
+    catch e
+        @debug "check_lm_sample_size_adequacy: Failed\n$e"
+        return NotAvailableCheck(info = string(e))
+    end
+end
+
+check_lm_sample_size_adequacy(dataref, args...; kwargs...) = NotAvailableCheck()
 
 function check_variables_present_in_data(
         dataref::Base.RefValue{<:Tables.AbstractColumns},
@@ -498,12 +532,26 @@ const R_BASELINE_LINTERS = [
     # Checks that the number of observations and predictors have stable ratios
     (
         name = :R_sample_size_adequacy,
-        description = """Checks that the number of observations and predictors have stable ratios""",
+        description = """Checks that the number of observations and predictors have stable ratios (models with a 'family' argument)""",
         f = check_sample_size_adequacy,
         failure_message = (name, result) -> "Sample size and power check failed, $(result.info)",
         correct_message = (name, result) -> "Sample size and power check OK, $(result.info)",
         warn_level = "warning",
-        query = "{{algorithm::IDENTIFIER}}({{target_variable::IDENTIFIER}}~{{predictor_variables::IDENTIFIER}}, {{::IDENTIFIER}}={{::IDENTIFIER}})",
+        query = "{{algorithm::IDENTIFIER}}({{target_variable::IDENTIFIER}}~{{predictor_variables::IDENTIFIER}}, family={{family::IDENTIFIER}})",
+        query_match_type = :speculative,
+        programming_language = "r",
+        requirements = Dict("iterable_type" => :dataset, "linting_ctx" => true),
+    ),
+
+    # Checks that the number of observations and predictors have stable ratios (linear models)
+    (
+        name = :R_lm_sample_size_adequacy,
+        description = """Checks that the number of observations and predictors have stable ratios (lm)""",
+        f = check_lm_sample_size_adequacy,
+        failure_message = (name, result) -> "Sample size and power check failed (lm), $(result.info)",
+        correct_message = (name, result) -> "Sample size and power check OK (lm), $(result.info)",
+        warn_level = "warning",
+        query = "lm({{target_variable::IDENTIFIER}}~{{predictor_variables::IDENTIFIER}}, {{::IDENTIFIER}}={{::IDENTIFIER}})",
         query_match_type = :speculative,
         programming_language = "r",
         requirements = Dict("iterable_type" => :dataset, "linting_ctx" => true),
