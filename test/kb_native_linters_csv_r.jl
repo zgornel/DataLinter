@@ -42,4 +42,43 @@
         @test process_formula_variables(target_variable, rhs, data) == (:x1, [:x2, :x3])
         @test process_formula_variables(Tables.columnindex(data, Symbol(target_variable)), rhs, data) == (:x1, [:x2, :x3])
     end
+
+    @testset "normalize_r_family" begin
+        import DataLinter.KnowledgeBaseNative: normalize_r_family
+        for f in ["binomial", "\"binomial\"", "'binomial'", "binomial()", "binomial(link=\"logit\")",
+                  "binomial(link = 'probit')", "stats::binomial", "stats::binomial()", " binomial ( ) "]
+            @test normalize_r_family(f) == "binomial"
+        end
+        @test normalize_r_family("poisson(link=\"log\")") == "poisson"
+        @test normalize_r_family("Gamma(link=\"inverse\")") == "Gamma"
+        @test normalize_r_family("inverse.gaussian()") == "inverse.gaussian"
+        @test normalize_r_family("myfam") == "myfam"
+    end
+
+    @testset "R_glm_modelling family forms (DL-074)" begin
+        import DataLinter.LinterCore: PassedCheck, FailedCheck, NotAvailableCheck
+        TEST_PATH = abspath(dirname(@__FILE__))
+        config = DataLinter.LinterCore.load_config(joinpath(TEST_PATH, "test_config.toml"))
+        function glm_result(y, family)
+            tbl = Tables.table(hcat(y, collect(1.0:length(y))); header = [:y, :x1])
+            code = "m <- glm(y ~ x1, data = d, family = $family)"
+            ctx = DataLinter.DataInterface.build_data_context(tbl, code)
+            out = DataLinter.lint(ctx, nothing; config = config)
+            return only(r for ((l, _), r) in out if l.name == :R_glm_modelling)
+        end
+        three_class = [0.0, 1.0, 2.0, 1.0, 0.0, 2.0]
+        binary = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0]
+        for family in ["binomial", "\"binomial\"", "'binomial'", "binomial()",
+                       "binomial(link = \"logit\")", "stats::binomial()"]
+            @test glm_result(three_class, family) isa FailedCheck
+            @test glm_result(binary, family) isa PassedCheck
+        end
+        @test glm_result(three_class, "quasibinomial()") isa FailedCheck
+        @test glm_result(-three_class, "poisson(link = \"log\")") isa FailedCheck
+        @test glm_result(three_class, "poisson(link = \"log\")") isa PassedCheck
+        @test glm_result(three_class, "Gamma(link = \"inverse\")") isa FailedCheck
+        @test glm_result(three_class .+ 1, "Gamma(link = \"inverse\")") isa PassedCheck
+        @test glm_result(three_class, "gaussian()") isa PassedCheck
+        @test glm_result(three_class, "my_family") isa NotAvailableCheck
+    end
 end
