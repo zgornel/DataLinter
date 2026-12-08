@@ -89,9 +89,22 @@ get_status_string(result::NotAvailableCheck) = begin
     result.info === nothing ? "N/A" : "N/A (Errored)"
 end
 
-# Utility function to print the message corresponding to the result of the linter
-get_linter_message(linter::Linter, result::PassedCheck, location) = linter.correct_message(location, result)
-get_linter_message(linter::Linter, result::FailedCheck, location) = linter.failure_message(location, result)
+# Utility function to print the message corresponding to the result of the linter.
+# Message building runs linter-defined code during rendering, so an error there is
+# caught and replaced with a fallback message instead of losing the whole report.
+get_linter_message(linter::Linter, result::PassedCheck, location) =
+    _safe_linter_message(linter.correct_message, linter, result, location)
+get_linter_message(linter::Linter, result::FailedCheck, location) =
+    _safe_linter_message(linter.failure_message, linter, result, location)
 get_linter_message(linter::Linter, result::NotAvailableCheck, location) = "**linter not available**"
+
+function _safe_linter_message(message_function, linter, result, location)
+    try
+        return string(message_function(location, result))
+    catch e
+        @warn "Could not build message for linter $(linter.name) at $location" exception = (e, catch_backtrace())
+        return "**message could not be built: $(typeof(e))**"
+    end
+end
 
 end  # module
