@@ -243,14 +243,7 @@ linting_handler_wrapper(config, kb, lint_slots::Base.Semaphore) = (req::HTTP.Req
     @debug "HTTP request $(req.target) received."
     body = req.body
     return Base.acquire(lint_slots) do
-        fetch(
-            Threads.@spawn :default try
-                handle_linting_request(body, config, kb)
-            catch e
-                @error "Linting error: $e"
-                ERROR_IN_REQ_HANDLING
-            end
-        )
+        fetch(Threads.@spawn :default handle_linting_request(body, config, kb))
     end
 end
 
@@ -297,17 +290,22 @@ function handle_linting_request(body, config, kb)
     show_na = get(opts, "show_na", DEFAULT_SHOW_NA)
     pretty_print = get(opts, "pretty_print", DEFAULT_PRETTY_PRINT)
     buffer = IOBuffer()
-    lintout = DataLinter.lint(data_ctx, kb; config, linters)
-    process_output(lintout; output_type, buffer, show_passing, show_stats, show_na, pretty_print)
-    string_buf = read(seekstart(buffer), String)
-    if output_type == :text
-        return JSON.json(Dict("linting_output" => string_buf))
-    elseif output_type == :json
-        return string_buf
-    else
-        # If HTML output type support is to be added,
-        # it should be done here with another elseif branch
-        @error "Unsupported output type '$output_type'"
+    try
+        lintout = DataLinter.lint(data_ctx, kb; config, linters)
+        process_output(lintout; output_type, buffer, show_passing, show_stats, show_na, pretty_print)
+        string_buf = read(seekstart(buffer), String)
+        if output_type == :text
+            return JSON.json(Dict("linting_output" => string_buf))
+        elseif output_type == :json
+            return string_buf
+        else
+            # If HTML output type support is to be added,
+            # it should be done here with another elseif branch
+            @error "Unsupported output type '$output_type'"
+            return ERROR_IN_REQ_HANDLING
+        end
+    catch e
+        @error "Linting error: $e"
         return ERROR_IN_REQ_HANDLING
     end
 end
