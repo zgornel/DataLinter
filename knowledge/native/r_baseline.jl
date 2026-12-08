@@ -300,15 +300,19 @@ function check_numeric_scale_imbalance(
         target_variable, predictor_variables = process_formula_variables(linting_ctx.target_variable, rhs, tbl)
         scales = Dict()
         for pv in process_column_for_indexing.(predictor_variables)
-            if Tables.columntype(tbl, pv) <: AbstractFloat || Tables.columntype(tbl, pv) <: Real
-                _vals = getindex(tbl, pv)
+            if nonmissingtype(Tables.columntype(tbl, pv)) <: Real
+                _vals = collect(skipmissing(getindex(tbl, pv)))
+                isempty(_vals) && continue
                 push!(scales, pv => float(abs(maximum(_vals) - minimum(_vals))))
             end
         end
-        if isempty(scales)
+        # Zero-range (constant) columns are excluded from the reference scale,
+        # otherwise every other predictor would get an infinite ratio
+        nonzero_scales = filter(>(0), collect(values(scales)))
+        if isempty(nonzero_scales)
             return PassedCheck()
         end
-        min_scale = minimum(values(scales))
+        min_scale = minimum(nonzero_scales)
         high_scales = [k for (k, v) in scales if v / min_scale > numeric_scale_threshold]
         if isempty(high_scales)
             return PassedCheck()
