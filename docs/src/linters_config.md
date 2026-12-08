@@ -36,7 +36,7 @@ Linters are **disabled by default**. You enable them in a `config.toml` configur
     [parameters.R_glm_modelling]
         # no parameters
 ```
-Full example configs are in the [config](https://github.com/zgornel/DataLinter/tree/master/config) folder.
+Full example configs are in the [config](https://github.com/zgornel/DataLinter/tree/master/config) folder. For R workflows, [config/R](https://github.com/zgornel/DataLinter/tree/master/config/R) contains use-case specific configurations (quick checks, data import, EDA, ML, `lm`/`glm`/`glmmTMB` models, CI and editor use) with a README to help choose between them.
 
 ### Data-only linters
 

@@ -93,6 +93,8 @@ using Pkg; Pkg.add(url="https://github.com/zgornel/DataLinter")
 
 Check out the [documentation](https://zgornel.github.io/DataLinter/dev) for information on configuring, running and integrating the linters.
 
+R users can start from the ready-to-use example configurations in [`config/R/`](config/R/README.md) (quick checks, data import, EDA, ML, `lm`/`glm`/`glmmTMB` models, CI and editor use).
+
 ## Lint Catalog
 
 **DataLinter** ships with **27 built-in linters**. Description available [here](https://zgornel.github.io/DataLinter/dev/linters_config/).

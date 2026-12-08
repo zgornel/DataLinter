@@ -1,0 +1,123 @@
+# =============================================================================
+#  DataLinter config 08 - COUNT & POSITIVE OUTCOMES WITH glm(poisson / Gamma)
+# =============================================================================
+#  Use case   : an R script that models counts or strictly positive amounts, e.g.
+#                 glm(n_events ~ x1 + x2, family = poisson, data = df)
+#                 glm(cost ~ x1 + x2, family = Gamma, data = df)
+#               DataLinter reads the formula and family from your code and checks
+#               that the outcome values fit the family, plus skew/sign problems.
+#  When       : before fitting count/claims/cost/duration models (insurance,
+#               epidemiology, ecology, web analytics, ...).
+#  Needs      : data + R code (--code-path). Target comes from the formula.
+#  Edits      : none, works out of the box.
+#
+#  Family checks done by R_glm_modelling:
+#    poisson  -> outcome must be non-negative whole numbers
+#    Gamma    -> outcome must be strictly positive
+#    The family must be written as a bare name (`family = poisson`, `family = Gamma`
+#    or quoted). With a link function, e.g. `Gamma(link = "log")`, the value
+#    check is skipped and reported as passed. Other families (quasipoisson,
+#    MASS::glm.nb, ...) are not value-checked either; the other checks still run.
+#
+#  Code requirements (see README "Gotchas"):
+#    - only the FIRST model call in the file is checked; best is to lint the
+#      model call on its own (an editor selection or a small file);
+#    - calls BEFORE the model such as read.csv("file.csv", header = TRUE) or
+#      factor(df$y, levels = ...) can be mistaken for the model; use
+#      read.csv(path, header = TRUE) with a path variable, or put the model first;
+#    - formula written inline; `family` may come before or after `data`.
+#
+#  What to do with typical findings:
+#    R_glm_modelling        -> negative/fractional counts or zeros with Gamma: fix data or family
+#    long_tailed_distrib    -> possible overdispersion: compare with quasipoisson / MASS::glm.nb
+#    negative_values        -> impossible for counts/amounts: check the data
+#    R_sample_size_adequacy -> too few rows for the number of predictors
+#
+#  Run on your data:
+#    ./datalinter path/to/mydata.csv --code-path path/to/model.R --config-path ./config/R/08_glm_counts_and_positive_outcomes.toml
+#  Try it now (from the repository root):
+#    ./datalinter ./test/data/correlated_data.csv --code-path ./config/R/examples/glm_poisson.r --config-path ./config/R/08_glm_counts_and_positive_outcomes.toml
+#
+#  See config/R/README.md for an overview of all example configs.
+# =============================================================================
+
+[experiment]
+    name = "R glm() count and positive outcome checks"
+    analysis_type = "supervised"      # informational
+    analysis_subtype = "regression"   # informational
+
+# Linters not listed here are DISABLED. Flip `false` -> `true` to enable one.
+[linters]
+    # --- R code linters (read the glm() formula and family from --code-path) ----
+    R_glm_modelling                 = true   # outcome values agree with poisson / Gamma
+    R_sample_size_adequacy          = true   # enough rows for the number of predictors
+    R_colinearity_with_target       = true   # predictor almost identical to the outcome
+    R_variables_present_in_data     = true   # formula variables missing from the data
+    R_high_cardinality_categoricals = true   # factors with too many levels
+    R_numeric_scale_imbalance       = true   # predictors on wildly different scales (convergence)
+    R_near_zero_variance_predictors = true   # (almost) constant predictors
+    R_imbalanced_target_variable    = false  # counts naturally have rare values; not meaningful here
+    R_glmmTMB_binomial_modelling    = false  # glmmTMB() binomial only, see 09
+
+    # --- Data-only linters (run on all columns of the data file) ----------------
+    negative_values         = true    # negatives in counts/amounts are data errors
+    uncommon_signs          = true    # a handful of zeros/negatives in an otherwise positive column
+    long_tailed_distrib     = true    # heavy tails / possible overdispersion
+    large_outliers          = true    # extreme counts or amounts
+    empty_example           = true    # fully empty rows
+    duplicate_examples      = true    # identical rows [known issue: see README]
+    many_missing_values     = true    # mostly-NA columns
+    number_as_string        = true    # numeric column read as character
+    datetime_as_string      = true    # date read as character
+    cnc_colinearity         = true    # multicollinearity among all numeric columns
+    int_as_float            = false   # OPTIONAL: counts stored as double (harmless for glm)
+    vif_colinearity         = false   # OPTIONAL: enable for all-numeric data only (false alarm on character columns)
+    enum_detector           = false   # OPTIONAL
+    tokenizable_string      = false   # see 02
+    zipcodes_as_values      = false   # see 02/03
+    uncommon_list_lengths   = false   # see 02
+    circular_domain         = false   # OPTIONAL
+    imbalanced_target_variable = false  # classification only
+
+[parameters]
+    # --- R code linters ---------------------------------------------------------
+    [parameters.R_sample_size_adequacy]
+        epv_threshold = 10                      # OPTIONAL: only used if the outcome happens to be 0/1
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_colinearity_with_target]
+        threshold = 0.9                         # OPTIONAL: |Pearson r| at or above this is flagged
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_high_cardinality_categoricals]
+        n_p_level_ratio = 10                    # OPTIONAL: flag if rows / levels < 10
+
+    [parameters.R_numeric_scale_imbalance]
+        numeric_scale_threshold = 100           # OPTIONAL
+
+    [parameters.R_near_zero_variance_predictors]
+        variance_threshold = 0.0001             # OPTIONAL: keep small; the code default (100) flags almost everything
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    # --- Data-only linters ------------------------------------------------------
+    [parameters.long_tailed_distrib]
+        drop_proportion = 0.001    # OPTIONAL
+        zscore_multiplier = 5.0    # OPTIONAL: higher = fewer alerts
+
+    [parameters.large_outliers]
+        tukey_fences_k = 3.0       # OPTIONAL: 1.5 = boxplot whiskers, 3 = "far out"
+
+    [parameters.many_missing_values]
+        threshold = 0.5            # OPTIONAL: must be in [0, 1)
+
+    [parameters.number_as_string]
+        match_perc = 0.9           # OPTIONAL
+
+    [parameters.datetime_as_string]
+        match_perc = 0.9           # OPTIONAL
+
+    [parameters.cnc_colinearity]
+        cnc_threshold = 100.0      # OPTIONAL
+
+    [parameters.vif_colinearity]
+        vif_threshold = 10.0       # used only if vif_colinearity = true

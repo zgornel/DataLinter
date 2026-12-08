@@ -1,0 +1,86 @@
+# =============================================================================
+#  DataLinter config 02 - DATA IMPORT / COLUMN TYPE CHECK
+# =============================================================================
+#  Use case   : find columns that R most likely read with the WRONG TYPE, and
+#               columns that need explicit encoding before modelling.
+#  When       : right after read.csv / readr / readxl / data.table::fread /
+#               arrow, before cleaning: decide colClasses / col_types,
+#               factor(), as.Date(), as.integer(), etc.
+#  Needs      : data only. No R code, no target variable.
+#  Edits      : none, works out of the box. Optional: postal-code list (below).
+#
+#  Typical fixes for what this config reports:
+#    datetime_as_string -> as.Date(), lubridate::ymd(), readr col_date()
+#    number_as_string   -> declare NA tokens (read.csv(na.strings = c("", "NA", "n/a", "?"))),
+#                          readr::parse_number(), as.numeric()
+#    enum_detector      -> factor() / forcats; declare it as categorical in the model
+#    int_as_float       -> as.integer() (matters for count models, IDs, joins)
+#    tokenizable_string -> free text: tokenize or drop, don't use it as a factor
+#    circular_domain    -> hour/day/angle/lat-lon: encode as sin()/cos() pairs
+#
+#  Run on your data:
+#    ./datalinter path/to/mydata.csv --config-path ./config/R/02_data_import_check.toml
+#  Try it now (from the repository root):
+#    ./datalinter ./test/data/data.csv --config-path ./config/R/02_data_import_check.toml
+#
+#  See config/R/README.md for an overview of all example configs.
+# =============================================================================
+
+[experiment]
+    name = "R data import - column type and encoding checks"
+
+# Linters not listed here are DISABLED. Flip `false` -> `true` to enable one.
+[linters]
+    # --- Data-only linters -----------------------------------------------------
+    datetime_as_string      = true    # dates stored as character
+    tokenizable_string      = true    # free text that should not become a factor
+    number_as_string        = true    # numbers stored as character
+    zipcodes_as_values      = false   # OPTIONAL: enable after setting your postal codes below
+    large_outliers          = false   # distribution check, see 03
+    int_as_float            = true    # whole numbers stored as double
+    enum_detector           = true    # few distinct values: probably a factor
+    uncommon_list_lengths   = true    # list columns with ragged lengths
+    duplicate_examples      = true    # identical rows [known issue: see README]
+    empty_example           = true    # fully empty rows
+    uncommon_signs          = false   # distribution check, see 03
+    long_tailed_distrib     = false   # distribution check, see 03
+    circular_domain         = true    # hour/day/month/angle/lat/lon columns (by column name)
+    many_missing_values     = true    # mostly-NA columns (often a failed parse)
+    negative_values         = false   # distribution check, see 03
+    imbalanced_target_variable = false  # needs a target, see 04
+    vif_colinearity         = false   # see 03
+    cnc_colinearity         = false   # see 03
+
+    # --- R code linters (need --code-path, see 06-09) ---------------------------
+    R_imbalanced_target_variable    = false
+    R_glmmTMB_binomial_modelling    = false
+    R_glm_modelling                 = false
+    R_colinearity_with_target       = false
+    R_sample_size_adequacy          = false
+    R_variables_present_in_data     = false
+    R_high_cardinality_categoricals = false
+    R_numeric_scale_imbalance       = false
+    R_near_zero_variance_predictors = false
+
+[parameters]
+    [parameters.datetime_as_string]
+        match_perc = 0.8   # OPTIONAL: share of values that must parse as a date (lower = catches messier columns, more alerts)
+
+    [parameters.number_as_string]
+        match_perc = 0.8   # OPTIONAL: share of values that must look like plain numbers ("12", "-3.5") (lower = catches messier columns, more alerts)
+
+    [parameters.tokenizable_string]
+        min_tokens = 3     # OPTIONAL: flag a text column when at least this many values contain whitespace (higher = fewer alerts)
+
+    [parameters.enum_detector]
+        distinct_ratio = 0.001     # OPTIONAL: flag if distinct values <= 0.1% of rows (+1)...
+        distinct_max_limit = 5     # ...or if there are fewer than 5 distinct values
+
+    [parameters.many_missing_values]
+        threshold = 0.5    # EDIT ME (recommended): flag columns with >= 50% NA; must be in [0, 1)
+
+    [parameters.zipcodes_as_values]
+        # Only used if `zipcodes_as_values = true` above. The built-in list is a
+        # small set of Austrian postal codes; replace it with codes from your data.
+        zipcodes = [1010, 1020, 1030, 1040, 1050]   # EDIT ME (recommended) before enabling
+        match_perc = 0.99  # share of values that must be in the list
