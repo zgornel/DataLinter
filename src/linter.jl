@@ -263,15 +263,14 @@ function lint(
             )
             data = get_context_data(data_ctx)
             _t = @timed begin
-                if isnothing(data)
-                    # Code-only linting
-                    if applicable(linter, linting_ctx, :code_only)
-                        result = linter.f(code, linting_ctx; linter_kwargs...)
-                        #Note: location of issue in code has to be added here
-                        push!(lintout, (linter, "code") => result)
-                        progress && next!(_progress, spinner = SPINNER)
-                    end
-                else
+                # Code-only linting: runs once against the code, whether or not data is present
+                if !isnothing(code) && applicable(linter, linting_ctx, :code_only)
+                    result = linter.f(code, linting_ctx; linter_kwargs...)
+                    #Note: location of issue in code has to be added here
+                    push!(lintout, (linter, "code") => result)
+                    progress && next!(_progress, spinner = SPINNER)
+                end
+                if !isnothing(data)
                     # 1. Apply over column
                     if applicable(linter, linting_ctx, :column)
                         for (i, col) in enumerate(datait.column_iterator)
@@ -341,7 +340,7 @@ are allowed to fail or be missing.
 function applicable(linter, linting_ctx, iterable_type)
     # Code-only linter applicability
     if get(linter.requirements, "iterable_type", nothing) == :code_only
-        return true
+        return iterable_type == :code_only
         # Data / Data+code linter applicability
     elseif get(linter.requirements, "iterable_type", nothing) == iterable_type &&
             (
