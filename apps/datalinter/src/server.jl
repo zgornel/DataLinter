@@ -72,12 +72,11 @@ end
 ########################
 function julia_main()::Cint
     try
-        real_main()
+        return Cint(real_main())  # its return value is the exit status
     catch
         Base.invokelatest(Base.display_error, Base.catch_stack())
         return 1
     end
-    return 0
 end
 
 
@@ -137,10 +136,13 @@ function real_main()
     # Priming
     priming_datapath = args["priming-data-path"]
     priming_codepath = args["priming-code-path"]
+    if !isempty(priming_codepath) && !isfile(priming_codepath)
+        @error "Priming code file not found (--priming-code-path \"$priming_codepath\"), will exit."
+        return 2
+    end
     if isempty(priming_datapath) || !isfile(priming_datapath)
         @debug "Priming data file missing or incorrectly specified. Will not perform priming."
     else
-        # cli_linting_workflow already handles missing/wrong code paths
         @debug "Priming ...\n\t• data @$priming_datapath\n\t• code @$priming_codepath"
         DataLinter.cli_linting_workflow(
             priming_datapath,
