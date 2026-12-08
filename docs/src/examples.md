@@ -196,9 +196,17 @@ Optional arguments:
  - `--kb-path`, path for the knowledge base file (default: `""`) (**not used**)
  - `--priming-code-path`, priming code file path (default: "")
  - `--priming-data-path`, priming data file path (default: "")
+ - `--max-concurrent-lints`, maximum number of lint requests processed at once; `0` means one per thread (default: `0`)
  - `--log-level`, logging level (default: `"error"`)
  - `-v`, `--version`, prints version
  - `-h`, `--help`, show help over parameters
+
+!!! note
+
+    Requests are linted in parallel, one per thread. The Docker image sets
+    `JULIA_NUM_THREADS=auto` (one thread per CPU); outside it, start Julia with
+    `-t auto` or set `JULIA_NUM_THREADS`. With a single thread, requests are
+    processed one at a time, so a large one delays all the others.
 
 !!! note
 
@@ -220,7 +228,7 @@ $ docker run -it --rm -p10000:10000 \
 ```
 Upon starting, the server outputs:
 ```
-[ Info: • Data linting server online @0.0.0.0:10000...
+[ Info: • Data linting server online @0.0.0.0:10000 (4 default threads, at most 4 concurrent lints)...
 [ Info: Listening on: 0.0.0.0:10000, thread id: 1
 ```
 

@@ -33,6 +33,11 @@ RUN apt-get update && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
+# One thread per CPU in the default pool, so the server lints several requests at
+# once instead of queueing them behind a slow one (DL-090). The compiled executables
+# read this at startup. Override with `docker run -e JULIA_NUM_THREADS=<n>`.
+ENV JULIA_NUM_THREADS=auto
+
 # Create directories, copy files
 # ------------------------------
 
