@@ -39,7 +39,7 @@ function is_glmmTMB_data_correctly_modelled(
         rhs = extract_capture_value(linting_ctx.parsing_data, "predictor_variables")
         target_variable, predictor_variables = process_formula_variables(linting_ctx.target_variable, rhs, dataref[])
         link_type = extract_capture_value(linting_ctx.parsing_data, "link_type")
-        tc = getindex(dataref[], target_variable)
+        tc = skipmissing(getindex(dataref[], target_variable))  # R drops rows with missing values
         nvars = length(unique(tc))
         if nvars == 2
             acceptable_link_values_strings = ["\"$v\"" for v in acceptable_link_values]
@@ -176,6 +176,53 @@ check_colinearity_with_target(dataref, args...; kwargs...) = NotAvailableCheck()
 
 const SAMPLE_SIZE_ALGORITHMS = ["lm", "glm", "glmmTMB"]
 const EPV_THRESHOLD = 10
+const BINARY_FAMILIES = ["binomial", "quasibinomial"]
+# Position of the `family` argument when it is passed unnamed
+const FAMILY_ARGUMENT_POSITION = Dict("glm" => 2, "glmmTMB" => 3)
+
+# Normalizes R code text for a family, i.e. `"binomial"`, `stats::binomial` -> `binomial`
+_normalize_family_name(s) = last(split(strip(replace(s, r"\s" => ""), ['"', '\'']), "::"))
+
+"""
+    extract_model_family(query_results)
+
+Returns the name of the `family` argument of the model call matched by the
+`algorithm` capture of `query_results`, i.e. `"binomial"` for `glm(y~x, family=binomial(link="logit"))`.
+Returns `nothing` if the call has no `family` argument or if it cannot be found.
+"""
+function extract_model_family(query_results)
+    capture = ParSitter.get_capture(query_results, "algorithm")
+    isnothing(capture) && return nothing
+    root = query_results[3]
+    call = findfirst(
+        "//call[*[@field='function' and @srow='$(capture.srow)' and @scol='$(capture.scol)']]",
+        root
+    )
+    isnothing(call) && return nothing
+    arguments = findall("./arguments/argument", call)
+    _argname(arg) = begin
+        name = findfirst("./*[@field='name']", arg)
+        isnothing(name) ? nothing : _normalize_family_name(ParSitter.EzXML.nodecontent(name))
+    end
+    # Named argument (R allows partial matching of argument names, i.e. `fam=`)
+    family_arg = findfirst(arg -> (n = _argname(arg); !isnothing(n) && length(n) >= 3 && startswith("family", n)), arguments)
+    # Unnamed argument at the `family` position
+    if isnothing(family_arg)
+        pos = get(FAMILY_ARGUMENT_POSITION, capture.v, nothing)
+        unnamed = findall(arg -> isnothing(_argname(arg)), arguments)
+        if !isnothing(pos) && length(unnamed) >= pos
+            family_arg = unnamed[pos]
+        end
+    end
+    isnothing(family_arg) && return nothing
+    value = findfirst("./*[@field='value']", arguments[family_arg])
+    isnothing(value) && return nothing
+    if ParSitter.EzXML.nodename(value) == "call"  # i.e. `binomial(link="logit")`
+        value = findfirst("./*[@field='function']", value)
+        isnothing(value) && return nothing
+    end
+    return string(_normalize_family_name(ParSitter.EzXML.nodecontent(value)))
+end
 
 function check_sample_size_adequacy(
         dataref::Base.RefValue{<:Tables.AbstractColumns},
@@ -187,14 +234,19 @@ function check_sample_size_adequacy(
     try
         rhs = extract_capture_value(linting_ctx.parsing_data, "predictor_variables")
         target_variable, predictor_variables = process_formula_variables(linting_ctx.target_variable, rhs, dataref[])
-        tc = getindex(dataref[], target_variable)
+        tc = collect(skipmissing(getindex(dataref[], target_variable)))  # R drops rows with missing values
         alg = extract_capture_value(linting_ctx.parsing_data, "algorithm")
-        n_rows = Tables.rowcount(dataref[])
+        n_rows = length(tc)
         n_predictors = length(predictor_variables)
-        n_per_predictor = n_rows / n_predictors
         if alg ∈ algorithms
-            if has_only_these_values([0.0, 1.0])(tc) # Binomial case
-                n_events = min(sum(tc .== 1.0), sum(tc .== 0.0))
+            family = extract_model_family(linting_ctx.parsing_data)
+            if family ∈ BINARY_FAMILIES  # Binomial case, the EPV rule applies
+                classes = unique(tc)
+                if length(classes) > 2
+                    return NotAvailableCheck(info = "'$family' family with $(length(classes)) unique target values, EPV not computed")
+                end
+                # A single class has no events
+                n_events = length(classes) == 2 ? minimum(count(isequal(c), tc) for c in classes) : 0
                 epv = n_events / n_predictors
                 if epv > epv_threshold
                     return PassedCheck(info = "EPV=$(repr(epv, context = :compact => true)), higher than $epv_threshold")
