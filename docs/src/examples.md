@@ -90,10 +90,19 @@ Optional arguments:
  - `--show-na`, shows linters that were not applicable
  - `--progress`, shows progress
  - `-t, `--timed`, prints timings
+ - `--fail-on`, exit with code `1` if any check fails with this warning level or higher: `"any"`, `"experimental"`, `"info"`, `"warning"`, `"important"`; `"none"` never fails on findings (default: `"none"`)
  - `--print-exceptions`, pprint encountered exceptions while linting
  - `--pretty-print`, print pretty
  - `-v, `--version`, prints version
  - `-h`, `--help`, show this help message and exit
+
+### Exit codes
+
+ - `0`, all inputs were linted and no check failed at or above the `--fail-on` level
+ - `1`, at least one check failed at or above the `--fail-on` level
+ - `2`, bad arguments, a missing or unreadable input, or an error while linting. All inputs are still processed.
+
+Use `--fail-on` to make a CI job fail when the data has issues, e.g. `--fail-on warning`.
 
 ### Linting with no context
 The example below lints a dataset with no context. The command can be run in the root of the repository:
