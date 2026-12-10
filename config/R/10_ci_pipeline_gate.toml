@@ -1,0 +1,77 @@
+# =============================================================================
+#  DataLinter config 10 - CI PIPELINE GATE (GitHub Actions / GitLab CI)
+# =============================================================================
+#  Use case   : run automatically on every commit / pull request / scheduled data
+#               refresh, and fail the pipeline only on problems that are almost
+#               never false alarms: broken rows, duplicated records, mostly-empty
+#               columns, wrongly typed columns, and model formulas that refer to
+#               columns that no longer exist.
+#  When       : data pipelines (targets, drake, cron jobs), shared analysis repos,
+#               model retraining jobs, data-delivery acceptance checks.
+#  Needs      : data. R code is OPTIONAL: pass --code-path to also verify that the
+#               model formula still matches the data columns.
+#  Edits      : none required. Recommended: the missing-value threshold.
+#
+#  IMPORTANT: the `datalinter` CLI exits with code 0 even when it finds problems
+#  (non-zero only when it cannot run). To fail a CI job, use JSON output and test
+#  it, e.g. with jq:
+#    ./datalinter data.csv --config-path ./config/R/10_ci_pipeline_gate.toml \
+#        --output-type json > lint.json
+#    jq -e '[.linting_output[] | select(.status == "FAIL")] | length == 0' lint.json
+#  Ready-made integrations: https://github.com/OxoaResearch/datalinter-github-action
+#                           https://github.com/OxoaResearch/datalinter-gitlab-ci
+#
+#  Run on your data:
+#    ./datalinter path/to/mydata.csv [--code-path path/to/model.R] --config-path ./config/R/10_ci_pipeline_gate.toml
+#  Try it now (from the repository root):
+#    ./datalinter ./test/data/data.csv --config-path ./config/R/10_ci_pipeline_gate.toml
+#
+#  See config/R/README.md for an overview of all example configs.
+# =============================================================================
+
+[experiment]
+    name = "R CI pipeline gate - strict, low false-positive checks"
+
+# Linters not listed here are DISABLED. Every enabled linter here is meant to
+# be a "stop the line" problem; keep informational checks out of the gate.
+[linters]
+    # --- Data-only linters -----------------------------------------------------
+    empty_example           = true    # fully empty rows (broken export)
+    duplicate_examples      = true    # identical rows (double-loaded batch, bad join) [known issue: see README]
+    many_missing_values     = true    # column (nearly) empty (upstream field dropped)
+    number_as_string        = true    # numeric column turned into text (schema drift)
+    datetime_as_string      = true    # date column turned into text (schema drift)
+    uncommon_list_lengths   = true    # ragged list columns (broken nested data)
+    tokenizable_string      = false   # informational, too noisy for a gate
+    zipcodes_as_values      = false   # informational
+    large_outliers          = false   # informational, data-dependent
+    int_as_float            = false   # informational
+    enum_detector           = false   # informational
+    uncommon_signs          = false   # informational
+    long_tailed_distrib     = false   # informational
+    circular_domain         = false   # informational
+    negative_values         = false   # informational (enable if negatives are impossible in your data)
+    imbalanced_target_variable = false  # needs a target, see 04
+    vif_colinearity         = false   # modelling concern, not a data-integrity one
+    cnc_colinearity         = false   # modelling concern, not a data-integrity one
+
+    # --- R code linters (only active when --code-path is given) -----------------
+    R_variables_present_in_data     = true   # formula refers to a column that is not in the data
+    R_glm_modelling                 = false  # OPTIONAL: enable to gate on glm outcome/family mismatch
+    R_imbalanced_target_variable    = false
+    R_glmmTMB_binomial_modelling    = false
+    R_colinearity_with_target       = false
+    R_sample_size_adequacy          = false
+    R_high_cardinality_categoricals = false
+    R_numeric_scale_imbalance       = false
+    R_near_zero_variance_predictors = false
+
+[parameters]
+    [parameters.many_missing_values]
+        threshold = 0.5    # EDIT ME (recommended): fail if a column has >= 50% NA; must be in [0, 1)
+
+    [parameters.number_as_string]
+        match_perc = 0.9   # OPTIONAL: higher = fewer alerts
+
+    [parameters.datetime_as_string]
+        match_perc = 0.9   # OPTIONAL: higher = fewer alerts

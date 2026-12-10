@@ -1,0 +1,124 @@
+# =============================================================================
+#  DataLinter config 07 - LOGISTIC REGRESSION WITH glm(family = binomial)
+# =============================================================================
+#  Use case   : an R script that fits a binary outcome model, e.g.
+#               `glm(y ~ x1 + x2, family = binomial, data = df)`.
+#               DataLinter reads the formula and family from your code and checks
+#               the target coding, class balance, events-per-variable, near
+#               separation and predictor problems.
+#  When       : before interpreting odds ratios or deploying a scoring model.
+#  Needs      : data + R code (--code-path). Target comes from the formula.
+#  Edits      : none, works out of the box.
+#
+#  Code requirements (see README "Gotchas"):
+#    - only the FIRST model call in the file is checked; best is to lint the
+#      model call on its own (an editor selection or a small file);
+#    - calls BEFORE the model such as read.csv("file.csv", header = TRUE) or
+#      factor(df$y, levels = ...) can be mistaken for the model; use
+#      read.csv(path, header = TRUE) with a path variable, or put the model first;
+#    - formula written inline; `family` may come before or after `data`;
+#    - R_glm_modelling checks the outcome values only for a bare family name:
+#      `family = binomial` or `family = "binomial"`. With a link function,
+#      e.g. `binomial(link = "logit")` (the same model in R), that check is
+#      skipped and reported as passed; the other checks still run;
+#    - the target column must be coded 0/1 (or TRUE/FALSE) in the DATA FILE.
+#      A "yes"/"no" text target is reported by R_glm_modelling even though R
+#      would convert it, so recode it to 0/1 before exporting the data.
+#
+#  What to do with typical findings:
+#    R_glm_modelling              -> target is not 0/1: recode, or the family is wrong
+#    R_imbalanced_target_variable -> rare outcome: check EPV, consider Firth (logistf) or weights
+#    R_sample_size_adequacy       -> EPV < 10: fewer predictors or penalised regression
+#    R_colinearity_with_target    -> near-perfect separation risk / leakage
+#    R_high_cardinality_categoricals -> sparse factor levels: lump levels or use a mixed model (09)
+#
+#  Run on your data:
+#    ./datalinter path/to/mydata.csv --code-path path/to/model.R --config-path ./config/R/07_glm_logistic_regression.toml
+#  Try it now (from the repository root):
+#    ./datalinter ./test/data/correlated_target_data.csv --code-path ./config/R/examples/glm_logistic.r --config-path ./config/R/07_glm_logistic_regression.toml
+#
+#  See config/R/README.md for an overview of all example configs.
+# =============================================================================
+
+[experiment]
+    name = "R glm() logistic regression checks"
+    analysis_type = "supervised"          # informational
+    analysis_subtype = "classification"   # informational
+
+# Linters not listed here are DISABLED. Flip `false` -> `true` to enable one.
+[linters]
+    # --- R code linters (read the glm() formula and family from --code-path) ----
+    R_glm_modelling                 = true   # target values agree with the family (binomial: only 0/1)
+    R_imbalanced_target_variable    = true   # rare outcome class
+    R_sample_size_adequacy          = true   # events per variable (EPV)
+    R_colinearity_with_target       = true   # predictor almost identical to the outcome
+    R_variables_present_in_data     = true   # formula variables missing from the data
+    R_high_cardinality_categoricals = true   # factors with too many levels
+    R_numeric_scale_imbalance       = true   # predictors on wildly different scales (convergence)
+    R_near_zero_variance_predictors = true   # (almost) constant predictors
+    R_glmmTMB_binomial_modelling    = false  # glmmTMB() only, see 09
+
+    # --- Data-only linters (run on all columns of the data file) ----------------
+    empty_example           = true    # fully empty rows
+    duplicate_examples      = true    # identical rows [known issue: see README]
+    many_missing_values     = true    # mostly-NA columns (glm uses complete cases only)
+    number_as_string        = true    # numeric predictor read as character (becomes a factor!)
+    datetime_as_string      = true    # date read as character (becomes a factor!)
+    cnc_colinearity         = true    # multicollinearity among all numeric columns
+    vif_colinearity         = false   # OPTIONAL: enable for all-numeric data only (false alarm on character columns)
+    large_outliers          = false   # OPTIONAL: extreme predictor values (leverage)
+    long_tailed_distrib     = false   # OPTIONAL
+    int_as_float            = false   # cosmetic for glm
+    enum_detector           = false   # OPTIONAL: numeric codes that should be factors
+    tokenizable_string      = false   # see 02
+    zipcodes_as_values      = false   # see 02/03
+    uncommon_list_lengths   = false   # see 02
+    uncommon_signs          = false   # see 03
+    circular_domain         = false   # OPTIONAL
+    negative_values         = false   # see 03
+    imbalanced_target_variable = false  # use the R_ variant above (target from formula)
+
+[parameters]
+    # --- R code linters ---------------------------------------------------------
+    [parameters.R_imbalanced_target_variable]
+        threshold = 0.1               # EDIT ME (recommended): flag an outcome class with < 10% of rows
+        unique_val_threshold = 0.85   # OPTIONAL: skip if >= 85% of target values are unique
+
+    [parameters.R_sample_size_adequacy]
+        # EPV = (size of the smaller outcome class) / (number of predictors). 10 is the
+        # classic rule (Peduzzi et al., 1996); 20 is a more conservative choice.
+        epv_threshold = 10                      # OPTIONAL
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_colinearity_with_target]
+        threshold = 0.9                         # OPTIONAL: |Pearson r| at or above this is flagged
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_high_cardinality_categoricals]
+        n_p_level_ratio = 10                    # OPTIONAL: flag if rows / levels < 10
+
+    [parameters.R_numeric_scale_imbalance]
+        numeric_scale_threshold = 100           # OPTIONAL: flag if a predictor's range is > 100x the smallest range
+
+    [parameters.R_near_zero_variance_predictors]
+        variance_threshold = 0.0001             # OPTIONAL: keep small; the code default (100) flags almost everything
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    # --- Data-only linters ------------------------------------------------------
+    [parameters.many_missing_values]
+        threshold = 0.5    # OPTIONAL: must be in [0, 1)
+
+    [parameters.number_as_string]
+        match_perc = 0.9   # OPTIONAL
+
+    [parameters.datetime_as_string]
+        match_perc = 0.9   # OPTIONAL
+
+    [parameters.cnc_colinearity]
+        cnc_threshold = 100.0  # OPTIONAL: 30 = stricter, 1000 = looser
+
+    [parameters.vif_colinearity]
+        vif_threshold = 10.0   # used only if vif_colinearity = true
+
+    [parameters.large_outliers]
+        tukey_fences_k = 3.0   # used only if large_outliers = true

@@ -1,0 +1,88 @@
+# =============================================================================
+#  DataLinter config 05 - MACHINE LEARNING: REGRESSION (data only)
+# =============================================================================
+#  Use case   : training data for a model predicting a NUMERIC outcome with
+#               tidymodels, caret, ranger, xgboost, glmnet, earth, ... DataLinter
+#               does not parse these packages' code, so this config checks the
+#               DATA: outliers, heavy tails, signs, collinearity, completeness.
+#  When       : before feature engineering (recipes::step_log, step_YeoJohnson,
+#               step_normalize) and before choosing a loss/metric (RMSE vs MAE).
+#  Needs      : data only.
+#  Edits      : none required. `target_variable` below is informational (no
+#               linter in this config uses it); set it to document your data.
+#               For lm()/glm() code use 06 or 08 instead (formula-aware checks).
+#
+#  What to do with typical findings:
+#    large_outliers / long_tailed_distrib -> log()/sqrt()/Yeo-Johnson, robust loss (MAE, Huber)
+#    negative_values / uncommon_signs     -> check data errors before log(); log1p() won't help
+#    cnc_colinearity                      -> regularise (glmnet), drop or combine features
+#
+#  Run on your data:
+#    ./datalinter path/to/train.csv --config-path ./config/R/05_ml_regression.toml
+#  Try it now (from the repository root):
+#    ./datalinter ./test/data/data.csv --config-path ./config/R/05_ml_regression.toml
+#
+#  See config/R/README.md for an overview of all example configs.
+# =============================================================================
+
+[experiment]
+    name = "R machine learning - regression data checks"
+    analysis_type = "supervised"      # informational
+    analysis_subtype = "regression"   # informational
+    target_variable = 4               # OPTIONAL: informational only (column name in quotes or 1-based position)
+
+# Linters not listed here are DISABLED. Flip `false` -> `true` to enable one.
+[linters]
+    # --- Data-only linters -----------------------------------------------------
+    large_outliers          = true    # extreme values (squared-error losses are sensitive to them)
+    long_tailed_distrib     = true    # heavy tails: consider transforming
+    negative_values         = true    # negatives (blocks log transforms, may be data errors)
+    uncommon_signs          = true    # a few odd-signed values / zeros
+    duplicate_examples      = true    # identical rows (train/test leakage after splitting) [known issue: see README]
+    empty_example           = true    # fully empty rows
+    many_missing_values     = true    # mostly-NA columns
+    datetime_as_string      = true    # dates stored as character
+    number_as_string        = true    # numbers stored as character
+    uncommon_list_lengths   = true    # list columns with ragged lengths
+    cnc_colinearity         = true    # strong multicollinearity
+    vif_colinearity         = false   # OPTIONAL: enable for all-numeric data only (false alarm on character columns)
+    enum_detector           = false   # OPTIONAL: see 02
+    tokenizable_string      = false   # OPTIONAL: see 02
+    int_as_float            = false   # cosmetic for most ML models
+    zipcodes_as_values      = false   # OPTIONAL: see 02/03
+    circular_domain         = false   # OPTIONAL: hour/angle features (sin/cos encoding)
+    imbalanced_target_variable = false  # classification only, see 04
+
+    # --- R code linters (need lm/glm/glmmTMB code, see 06-09) -------------------
+    R_imbalanced_target_variable    = false
+    R_glmmTMB_binomial_modelling    = false
+    R_glm_modelling                 = false
+    R_colinearity_with_target       = false
+    R_sample_size_adequacy          = false
+    R_variables_present_in_data     = false
+    R_high_cardinality_categoricals = false
+    R_numeric_scale_imbalance       = false
+    R_near_zero_variance_predictors = false
+
+[parameters]
+    [parameters.large_outliers]
+        tukey_fences_k = 3.0   # OPTIONAL: 1.5 = boxplot whiskers (many alerts), 3 = "far out" (fewer alerts)
+
+    [parameters.long_tailed_distrib]
+        drop_proportion = 0.001    # OPTIONAL: share of extreme values trimmed before computing z-scores
+        zscore_multiplier = 5.0    # OPTIONAL: flag if any |z| >= multiplier * mean |z| (higher = fewer alerts)
+
+    [parameters.many_missing_values]
+        threshold = 0.5    # OPTIONAL: flag columns with >= 50% NA; must be in [0, 1)
+
+    [parameters.datetime_as_string]
+        match_perc = 0.9   # OPTIONAL: share of values that must parse as a date
+
+    [parameters.number_as_string]
+        match_perc = 0.9   # OPTIONAL: share of values that must look like plain numbers
+
+    [parameters.cnc_colinearity]
+        cnc_threshold = 100.0  # OPTIONAL: 30 = stricter, 1000 = looser
+
+    [parameters.vif_colinearity]
+        vif_threshold = 10.0   # used only if vif_colinearity = true

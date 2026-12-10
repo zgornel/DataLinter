@@ -1,0 +1,114 @@
+# =============================================================================
+#  DataLinter config 11 - EDITOR INTEGRATIONS & LINTING SERVER (all R models)
+# =============================================================================
+#  Use case   : one general-purpose config for interactive use, where the model
+#               code changes from request to request:
+#                 - RStudio addin:     https://github.com/zgornel/Rstudio-Addin-DataLinter
+#                 - VSCode extension:  OxoaResearch.vscode-extension-datalinter-r
+#                 - `datalinterserver` HTTP API used by your own tools
+#               Enables every R formula check for lm / glm / glmmTMB, plus a
+#               small, fast set of data checks.
+#  When       : day-to-day modelling work in the editor.
+#  Needs      : data + R code. The integrations send the code automatically.
+#               Without code, only the data checks produce results.
+#  Edits      : none, works out of the box.
+#
+#  Code requirements (see README "Gotchas"):
+#    - only the FIRST model call in the code is checked; best is to send the
+#      model call on its own (e.g. select it in the editor before linting);
+#    - calls BEFORE the model such as read.csv("file.csv", header = TRUE) or
+#      factor(df$y, levels = ...) can be mistaken for the model.
+#    - checks for other model functions show as N/A (e.g. R_glm_modelling on
+#      glmmTMB code); that is expected.
+#
+#  Start the server with this config (the server will not start without one):
+#    ./datalinterserver -p 10000 --config-path ./config/R/11_editor_and_server.toml
+#  Docker (the config ships inside the image):
+#    docker run -it --rm -p10000:10000 ghcr.io/zgornel/datalinter-compiled:latest \
+#        /datalinterserver/bin/datalinterserver -i 0.0.0.0 -p 10000 \
+#        --config-path /datalinter/config/R/11_editor_and_server.toml
+#
+#  Try it with the CLI (from the repository root):
+#    ./datalinter ./test/data/imbalanced_data.csv --code-path ./test/code/r_snippet_imbalanced.r --config-path ./config/R/11_editor_and_server.toml
+#
+#  See config/R/README.md for an overview of all example configs.
+# =============================================================================
+
+[experiment]
+    name = "R editor / server - all R model checks"
+
+# Linters not listed here are DISABLED. Flip `false` -> `true` to enable one.
+[linters]
+    # --- R code linters (all of them; each applies only to matching code) -------
+    R_variables_present_in_data     = true   # formula variables missing from the data
+    R_glm_modelling                 = true   # glm(): outcome values agree with the family
+    R_glmmTMB_binomial_modelling    = true   # glmmTMB(): valid binomial link
+    R_imbalanced_target_variable    = true   # rare outcome classes (for continuous outcomes it passes)
+    R_sample_size_adequacy          = true   # EPV / rows per predictor
+    R_colinearity_with_target       = true   # predictor almost identical to the outcome
+    R_high_cardinality_categoricals = true   # factors with too many levels (expect alerts for mixed-model grouping IDs)
+    R_numeric_scale_imbalance       = true   # predictors on wildly different scales
+    R_near_zero_variance_predictors = true   # (almost) constant predictors
+
+    # --- Data-only linters (kept small for fast, low-noise feedback) ------------
+    empty_example           = true    # fully empty rows
+    duplicate_examples      = true    # identical rows [known issue: see README]
+    many_missing_values     = true    # mostly-NA columns
+    number_as_string        = true    # numeric column read as character
+    datetime_as_string      = true    # date read as character
+    cnc_colinearity         = true    # multicollinearity among all numeric columns
+    vif_colinearity         = false   # OPTIONAL: enable for all-numeric data only (false alarm on character columns)
+    large_outliers          = false   # OPTIONAL
+    long_tailed_distrib     = false   # OPTIONAL
+    int_as_float            = false   # OPTIONAL
+    enum_detector           = false   # OPTIONAL
+    tokenizable_string      = false   # OPTIONAL
+    zipcodes_as_values      = false   # OPTIONAL
+    uncommon_list_lengths   = false   # OPTIONAL
+    uncommon_signs          = false   # OPTIONAL
+    circular_domain         = false   # OPTIONAL
+    negative_values         = false   # OPTIONAL
+    imbalanced_target_variable = false  # use the R_ variant above (target from formula)
+
+[parameters]
+    # --- R code linters ---------------------------------------------------------
+    [parameters.R_glmmTMB_binomial_modelling]
+        acceptable_link_values = ["logit", "probit", "cloglog", "cauchit", "log"]   # OPTIONAL
+
+    [parameters.R_imbalanced_target_variable]
+        threshold = 0.1               # OPTIONAL: flag an outcome class with < 10% of rows
+        unique_val_threshold = 0.85   # OPTIONAL: skip if >= 85% of target values are unique
+
+    [parameters.R_sample_size_adequacy]
+        epv_threshold = 10                      # OPTIONAL
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_colinearity_with_target]
+        threshold = 0.9                         # OPTIONAL
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_high_cardinality_categoricals]
+        n_p_level_ratio = 10                    # OPTIONAL
+
+    [parameters.R_numeric_scale_imbalance]
+        numeric_scale_threshold = 100           # OPTIONAL
+
+    [parameters.R_near_zero_variance_predictors]
+        variance_threshold = 0.0001             # OPTIONAL: keep small; the code default (100) flags almost everything
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    # --- Data-only linters ------------------------------------------------------
+    [parameters.many_missing_values]
+        threshold = 0.5    # OPTIONAL: must be in [0, 1)
+
+    [parameters.number_as_string]
+        match_perc = 0.9   # OPTIONAL
+
+    [parameters.datetime_as_string]
+        match_perc = 0.9   # OPTIONAL
+
+    [parameters.cnc_colinearity]
+        cnc_threshold = 100.0  # OPTIONAL
+
+    [parameters.vif_colinearity]
+        vif_threshold = 10.0   # used only if vif_colinearity = true

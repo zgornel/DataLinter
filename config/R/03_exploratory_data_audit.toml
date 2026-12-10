@@ -1,0 +1,102 @@
+# =============================================================================
+#  DataLinter config 03 - EXPLORATORY DATA AUDIT (everything data-only)
+# =============================================================================
+#  Use case   : a complete, one-shot audit of a dataset during EDA, alongside
+#               summary(), skimr::skim(), DataExplorer, etc. Turns on every
+#               data-only linter, so expect several "info" findings to triage.
+#  When       : getting to know a new dataset, writing a data report, or
+#               before handing data over to a modelling team.
+#  Needs      : data only. No R code, no target variable.
+#  Edits      : none required. Recommended: missing-value threshold and the
+#               postal-code list (see "EDIT ME" below).
+#
+#  Known limitation: `vif_colinearity` reports "High multicolinearity" whenever
+#  the data contains non-numeric (character/date/list) columns, because the VIF
+#  cannot be computed on them. Treat that finding as reliable only for all-numeric
+#  data; `cnc_colinearity` is skipped (N/A) instead in that situation.
+#
+#  Run on your data:
+#    ./datalinter path/to/mydata.csv --config-path ./config/R/03_exploratory_data_audit.toml
+#  Try it now (from the repository root):
+#    ./datalinter ./test/data/data.csv --config-path ./config/R/03_exploratory_data_audit.toml
+#
+#  See config/R/README.md for an overview of all example configs.
+# =============================================================================
+
+[experiment]
+    name = "R exploratory data audit - all data-only checks"
+
+# Linters not listed here are DISABLED. Flip `true` -> `false` to silence one.
+[linters]
+    # --- Data-only linters: types and encoding ---------------------------------
+    datetime_as_string      = true    # dates stored as character
+    tokenizable_string      = true    # free-text columns
+    number_as_string        = true    # numbers stored as character
+    zipcodes_as_values      = true    # numeric postal codes (should be a factor); see list below
+    int_as_float            = true    # whole numbers stored as double
+    enum_detector           = true    # few distinct values: probably a factor
+    uncommon_list_lengths   = true    # list columns with ragged lengths
+    circular_domain         = true    # hour/day/month/angle/lat/lon columns (by column name)
+
+    # --- Data-only linters: rows and completeness -------------------------------
+    duplicate_examples      = true    # identical rows [known issue: see README]
+    empty_example           = true    # fully empty rows
+    many_missing_values     = true    # mostly-NA columns
+
+    # --- Data-only linters: distributions ---------------------------------------
+    large_outliers          = true    # values far outside Tukey's fences
+    uncommon_signs          = true    # a handful of negatives/zeros/NaN in an otherwise one-signed column
+    long_tailed_distrib     = true    # heavy tails (consider log()/sqrt() transforms)
+    negative_values         = true    # any negative value (bad for counts, amounts, log())
+
+    # --- Data-only linters: whole-dataset structure ------------------------------
+    vif_colinearity         = true    # multicollinearity via VIF (all-numeric data only, see header)
+    cnc_colinearity         = true    # multicollinearity via condition number
+    imbalanced_target_variable = false  # needs a target variable, see 04_ml_classification.toml
+
+    # --- R code linters (need --code-path, see 06-09) ---------------------------
+    R_imbalanced_target_variable    = false
+    R_glmmTMB_binomial_modelling    = false
+    R_glm_modelling                 = false
+    R_colinearity_with_target       = false
+    R_sample_size_adequacy          = false
+    R_variables_present_in_data     = false
+    R_high_cardinality_categoricals = false
+    R_numeric_scale_imbalance       = false
+    R_near_zero_variance_predictors = false
+
+[parameters]
+    [parameters.datetime_as_string]
+        match_perc = 0.8   # OPTIONAL: share of values that must parse as a date (lower = more alerts)
+
+    [parameters.number_as_string]
+        match_perc = 0.8   # OPTIONAL: share of values that must look like plain numbers (lower = more alerts)
+
+    [parameters.tokenizable_string]
+        min_tokens = 3     # OPTIONAL: flag a text column when at least this many values contain whitespace
+
+    [parameters.zipcodes_as_values]
+        # The values below are placeholders (Vienna postal codes). Replace them with
+        # postal codes that occur in YOUR data, or set `zipcodes_as_values = false`.
+        zipcodes = [1010, 1020, 1030, 1040, 1050, 1060, 1070, 1080, 1090, 1100]  # EDIT ME (recommended)
+        match_perc = 0.99  # share of values that must be in the list
+
+    [parameters.enum_detector]
+        distinct_ratio = 0.001     # OPTIONAL: flag if distinct values <= 0.1% of rows (+1)...
+        distinct_max_limit = 5     # ...or if there are fewer than 5 distinct values
+
+    [parameters.many_missing_values]
+        threshold = 0.3    # EDIT ME (recommended): flag columns with >= 30% NA; must be in [0, 1)
+
+    [parameters.large_outliers]
+        tukey_fences_k = 3.0   # OPTIONAL: 1.5 = classic boxplot whiskers (many alerts), 3 = "far out" values (fewer alerts)
+
+    [parameters.long_tailed_distrib]
+        drop_proportion = 0.001    # OPTIONAL: share of extreme values trimmed before computing z-scores
+        zscore_multiplier = 5.0    # OPTIONAL: flag if any |z| >= multiplier * mean |z| (higher = fewer alerts)
+
+    [parameters.vif_colinearity]
+        vif_threshold = 10.0   # OPTIONAL: common rule of thumb; 5 = stricter, 20 = looser
+
+    [parameters.cnc_colinearity]
+        cnc_threshold = 100.0  # OPTIONAL: condition number of the correlation matrix; 30 = stricter, 1000 = looser

@@ -1,0 +1,121 @@
+# =============================================================================
+#  DataLinter config 06 - LINEAR REGRESSION WITH lm()
+# =============================================================================
+#  Use case   : an R script that fits `lm(y ~ x1 + x2, data = df)` (also
+#               `y ~ .`). DataLinter reads the formula from your code, finds the
+#               target and predictors, and checks the data against lm's
+#               assumptions and common pitfalls.
+#  When       : before trusting coefficients, p-values or predictions from lm().
+#  Needs      : data + R code (--code-path). The target comes from the formula,
+#               so no `target_variable` is needed.
+#  Edits      : none, works out of the box.
+#
+#  Code requirements (see README "Gotchas"):
+#    - only the FIRST model call in the file is checked; best is to lint the
+#      model call on its own (an editor selection or a small file);
+#    - calls BEFORE the model such as read.csv("file.csv", header = TRUE) or
+#      factor(df$y, levels = ...) can be mistaken for the model; use
+#      read.csv(path, header = TRUE) with a path variable, or put the model first;
+#    - formula written inline: lm(y ~ x1 + x2, data = df), not lm(my_formula, df);
+#    - column names in the formula must match the column names in the data file.
+#
+#  What to do with typical findings:
+#    R_variables_present_in_data     -> typo/renamed column, or the variable is created in R
+#    R_sample_size_adequacy          -> fewer predictors, more data, or regularisation
+#    R_colinearity_with_target       -> |r| >= 0.9: possible leakage or a target proxy
+#    R_near_zero_variance_predictors -> (almost) constant predictor: drop it
+#    R_numeric_scale_imbalance       -> scale()/standardise for interpretability & stability
+#    R_high_cardinality_categoricals -> group rare levels (forcats::fct_lump) or use a mixed model (09)
+#    large_outliers / long_tailed    -> check influential points (cooks.distance), transform
+#
+#  Run on your data:
+#    ./datalinter path/to/mydata.csv --code-path path/to/model.R --config-path ./config/R/06_lm_linear_regression.toml
+#  Try it now (from the repository root):
+#    ./datalinter ./test/data/imbalanced_data.csv --code-path ./test/code/r_snippet_lm.r --config-path ./config/R/06_lm_linear_regression.toml
+#
+#  See config/R/README.md for an overview of all example configs.
+# =============================================================================
+
+[experiment]
+    name = "R lm() linear regression checks"
+    analysis_type = "supervised"      # informational
+    analysis_subtype = "regression"   # informational
+
+# Linters not listed here are DISABLED. Flip `false` -> `true` to enable one.
+[linters]
+    # --- R code linters (read the lm() formula from --code-path) ----------------
+    R_variables_present_in_data     = true   # formula variables missing from the data
+    R_sample_size_adequacy          = true   # enough rows for the number of predictors (Green, 1991)
+    R_colinearity_with_target       = true   # predictor almost identical to the target (leakage)
+    R_near_zero_variance_predictors = true   # (almost) constant predictors
+    R_numeric_scale_imbalance       = true   # predictors on wildly different scales
+    R_high_cardinality_categoricals = true   # factors with too many levels for the sample size
+    R_imbalanced_target_variable    = false  # classification concern, see 07
+    R_glm_modelling                 = false  # glm() only, see 07/08
+    R_glmmTMB_binomial_modelling    = false  # glmmTMB() only, see 09
+
+    # --- Data-only linters (run on all columns of the data file) ----------------
+    empty_example           = true    # fully empty rows (lm drops them silently)
+    duplicate_examples      = true    # identical rows (inflate significance) [known issue: see README]
+    many_missing_values     = true    # mostly-NA columns (lm uses complete cases only)
+    number_as_string        = true    # numeric predictor read as character (becomes a factor!)
+    datetime_as_string      = true    # date read as character (becomes a factor!)
+    large_outliers          = true    # extreme values / potential influential points
+    long_tailed_distrib     = true    # heavy tails: consider log() of target or predictors
+    circular_domain         = true    # hour/angle predictors don't belong in lm as-is (use sin/cos)
+    cnc_colinearity         = true    # multicollinearity among all numeric columns
+    vif_colinearity         = false   # OPTIONAL: enable for all-numeric data only (false alarm on character columns)
+    int_as_float            = false   # cosmetic for lm
+    enum_detector           = false   # OPTIONAL: numeric codes that should be factors
+    tokenizable_string      = false   # see 02
+    zipcodes_as_values      = false   # see 02/03
+    uncommon_list_lengths   = false   # see 02
+    uncommon_signs          = false   # see 03
+    negative_values         = false   # see 03
+    imbalanced_target_variable = false  # data-only variant, see 04
+
+[parameters]
+    # --- R code linters ---------------------------------------------------------
+    [parameters.R_sample_size_adequacy]
+        # For a continuous target: rows >= max(50 + 8*p, 104 + p) with p predictors (Green, 1991).
+        # For a 0/1 target: events per variable (EPV) must exceed `epv_threshold`.
+        epv_threshold = 10                      # OPTIONAL
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL: model functions this check applies to
+
+    [parameters.R_colinearity_with_target]
+        threshold = 0.9                         # OPTIONAL: |Pearson r| at or above this is flagged (lower = stricter)
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_near_zero_variance_predictors]
+        # Relative variance = var(x) / |mean(x)|. Keep this small: the code default (100) flags almost everything.
+        variance_threshold = 0.0001             # OPTIONAL: higher = more predictors flagged
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_numeric_scale_imbalance]
+        numeric_scale_threshold = 100           # OPTIONAL: flag if a predictor's range is > 100x the smallest range
+
+    [parameters.R_high_cardinality_categoricals]
+        n_p_level_ratio = 10                    # OPTIONAL: flag if rows / levels < 10 (integer and text predictors)
+
+    # --- Data-only linters ------------------------------------------------------
+    [parameters.many_missing_values]
+        threshold = 0.5    # OPTIONAL: flag columns with >= 50% NA; must be in [0, 1)
+
+    [parameters.number_as_string]
+        match_perc = 0.9   # OPTIONAL
+
+    [parameters.datetime_as_string]
+        match_perc = 0.9   # OPTIONAL
+
+    [parameters.large_outliers]
+        tukey_fences_k = 3.0   # OPTIONAL: 1.5 = boxplot whiskers (many alerts), 3 = "far out" (fewer alerts)
+
+    [parameters.long_tailed_distrib]
+        drop_proportion = 0.001    # OPTIONAL
+        zscore_multiplier = 5.0    # OPTIONAL: higher = fewer alerts
+
+    [parameters.cnc_colinearity]
+        cnc_threshold = 100.0  # OPTIONAL: 30 = stricter, 1000 = looser
+
+    [parameters.vif_colinearity]
+        vif_threshold = 10.0   # used only if vif_colinearity = true

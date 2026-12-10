@@ -1,0 +1,117 @@
+# =============================================================================
+#  DataLinter config 09 - MIXED MODELS WITH glmmTMB()
+# =============================================================================
+#  Use case   : an R script that fits a (generalised) linear mixed model with
+#               glmmTMB, e.g.
+#                 glmmTMB(y ~ x1 + x2 + (1 | site), family = binomial(link = "logit"), data = df)
+#               Typical for repeated measures, clustered/longitudinal data,
+#               multi-site studies, ecology and clinical trials.
+#  When       : before fitting / interpreting the mixed model.
+#  Needs      : data + R code (--code-path). Target comes from the formula.
+#  Edits      : none, works out of the box.
+#
+#  Notes specific to mixed models:
+#    - R_high_cardinality_categoricals is OFF: grouping factors such as
+#      subject/site IDs have many levels BY DESIGN in a mixed model.
+#    - Random-effect terms like (1 | site) are parsed, so the grouping column
+#      is treated as a predictor by the other formula checks.
+#    - R_glmmTMB_binomial_modelling only applies to a binary (0/1) outcome with an
+#      EXPLICIT link: family = binomial(link = "logit"). With another family it
+#      reports N/A; the other checks still run.
+#
+#  Code requirements (see README "Gotchas"):
+#    - only the FIRST model call in the file is checked; best is to lint the
+#      model call on its own (an editor selection or a small file);
+#    - calls BEFORE the model such as read.csv("file.csv", header = TRUE) or
+#      factor(df$y, levels = ...) can be mistaken for the model; use
+#      read.csv(path, header = TRUE) with a path variable, or put the model first;
+#    - formula written inline.
+#
+#  Run on your data:
+#    ./datalinter path/to/mydata.csv --code-path path/to/model.R --config-path ./config/R/09_glmmTMB_mixed_models.toml
+#  Try it now (from the repository root; the snippet uses an invalid link "linear"):
+#    ./datalinter ./test/data/imbalanced_data.csv --code-path ./test/code/r_snippet_binomial.r --config-path ./config/R/09_glmmTMB_mixed_models.toml
+#
+#  See config/R/README.md for an overview of all example configs.
+# =============================================================================
+
+[experiment]
+    name = "R glmmTMB() mixed model checks"
+    analysis_type = "supervised"   # informational
+
+# Linters not listed here are DISABLED. Flip `false` -> `true` to enable one.
+[linters]
+    # --- R code linters (read the glmmTMB() formula and family from --code-path) -
+    R_glmmTMB_binomial_modelling    = true   # binary outcome with a valid binomial link
+    R_imbalanced_target_variable    = true   # rare outcome class
+    R_sample_size_adequacy          = true   # EPV (0/1 outcome) or rows per predictor
+    R_colinearity_with_target       = true   # predictor almost identical to the outcome
+    R_variables_present_in_data     = true   # formula variables missing from the data
+    R_numeric_scale_imbalance       = true   # predictors on wildly different scales (convergence warnings)
+    R_near_zero_variance_predictors = true   # (almost) constant predictors
+    R_high_cardinality_categoricals = false  # OFF on purpose: grouping factors have many levels by design
+    R_glm_modelling                 = false  # glm() only, see 07/08
+
+    # --- Data-only linters (run on all columns of the data file) ----------------
+    empty_example           = true    # fully empty rows
+    duplicate_examples      = true    # identical rows (duplicated observations within a group) [known issue: see README]
+    many_missing_values     = true    # mostly-NA columns
+    number_as_string        = true    # numeric column read as character
+    datetime_as_string      = true    # date read as character
+    cnc_colinearity         = true    # multicollinearity among all numeric columns
+    vif_colinearity         = false   # OPTIONAL: enable for all-numeric data only (false alarm on character columns)
+    large_outliers          = false   # OPTIONAL
+    long_tailed_distrib     = false   # OPTIONAL
+    int_as_float            = false   # cosmetic
+    enum_detector           = false   # OPTIONAL
+    tokenizable_string      = false   # see 02
+    zipcodes_as_values      = false   # see 02/03
+    uncommon_list_lengths   = false   # see 02
+    uncommon_signs          = false   # see 03
+    circular_domain         = false   # OPTIONAL
+    negative_values         = false   # see 03
+    imbalanced_target_variable = false  # use the R_ variant above (target from formula)
+
+[parameters]
+    # --- R code linters ---------------------------------------------------------
+    [parameters.R_glmmTMB_binomial_modelling]
+        # Links accepted for a binary outcome (those supported by stats::binomial()).
+        acceptable_link_values = ["logit", "probit", "cloglog", "cauchit", "log"]   # OPTIONAL
+
+    [parameters.R_imbalanced_target_variable]
+        threshold = 0.1               # EDIT ME (recommended): flag an outcome class with < 10% of rows
+        unique_val_threshold = 0.85   # OPTIONAL: skip if >= 85% of target values are unique
+
+    [parameters.R_sample_size_adequacy]
+        epv_threshold = 10                      # OPTIONAL: events per variable for a 0/1 outcome
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_colinearity_with_target]
+        threshold = 0.9                         # OPTIONAL
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_numeric_scale_imbalance]
+        numeric_scale_threshold = 100           # OPTIONAL
+
+    [parameters.R_near_zero_variance_predictors]
+        variance_threshold = 0.0001             # OPTIONAL: keep small; the code default (100) flags almost everything
+        algorithms = ["lm", "glm", "glmmTMB"]   # OPTIONAL
+
+    [parameters.R_high_cardinality_categoricals]
+        n_p_level_ratio = 10                    # used only if R_high_cardinality_categoricals = true
+
+    # --- Data-only linters ------------------------------------------------------
+    [parameters.many_missing_values]
+        threshold = 0.5    # OPTIONAL: must be in [0, 1)
+
+    [parameters.number_as_string]
+        match_perc = 0.9   # OPTIONAL
+
+    [parameters.datetime_as_string]
+        match_perc = 0.9   # OPTIONAL
+
+    [parameters.cnc_colinearity]
+        cnc_threshold = 100.0  # OPTIONAL
+
+    [parameters.vif_colinearity]
+        vif_threshold = 10.0   # used only if vif_colinearity = true
