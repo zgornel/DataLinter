@@ -76,10 +76,10 @@ import DataLinter.LinterCore: FailedCheck, PassedCheck
 
         # balanced signs pass
         @test _check([fill(1.0, 500); fill(-1.0, 500)]) isa PassedCheck
-        # a few NaNs among many values are uncommon (DL-009: NaNs were never counted)
+        # a few NaNs among many values are uncommon
         @test _check([fill(1.0, 2000); NaN]) isa FailedCheck
         @test _check(Union{Missing, Float64}[fill(1.0, 2000); NaN; missing]) isa FailedCheck
-        # the threshold depends on the number of values (DL-009: it was always 2)
+        # the threshold depends on the number of values
         @test _check([fill(1, 1000 - 3); fill(-1, 3)]) isa PassedCheck   # <= 1000 values: threshold 2
         @test _check([fill(1, 2000 - 3); fill(-1, 3)]) isa FailedCheck   # > 1000 values: threshold 5
         @test _check([fill(1, 2000 - 6); fill(-1, 6)]) isa PassedCheck
