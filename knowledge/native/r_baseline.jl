@@ -129,8 +129,7 @@ function is_glm_data_correctly_modelled(
         tc = filter(!ismissing, getindex(dataref[], target_variable))
         tc_vals = unique(tc)
         if family == "binomial"
-            check = has_only_these_values([0.0, 1.0])(tc_vals)
-            fail_msg = "\'$family\' family with $(length(tc_vals)) unique target values"
+            check, fail_msg = check_binomial_target(tc_vals, family)
         elseif family == "quasibinomial"
             check = all(v -> 0 <= v <= 1, tc_vals)
             fail_msg = "\'$family\' family with target values outside [0, 1]"
