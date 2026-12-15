@@ -79,21 +79,30 @@ Positional arguments:
  - `input(s)`, file(s) to be linted
 
 Optional arguments:
- - `--code-path`, path to code file (default: `""`)
+ - `--code-path`, path to code file (default: `""`); a path that does not exist is an error
  - `--kb-path`, path for the knowledge base file (default: `""`) (**not used**)
  - `--config-path`, path for the `.toml` configuration file (default: `""`)
  - `--output-type`, output type `"text"`, `"json"` or `"html"` (default: `"text"`)
  - `--log-level`, logging level (default: `"error"`)
- - `--linters`, list of linter groups to use. Avaliable: `"google"`, `"extended"`, `"r"`, `"python"`, `"all"` (default: `"all"`)
+ - `--linters`, comma-separated linter groups to use, e.g. `--linters google,r`; the option can be repeated. Available: `"google"`, `"extended"`, `"r"`, `"python"`, `"all"` (default: `"all"`). An unknown group is an error.
  - `--show-stats`, shows statistics
  - `--show-passing` shows linters that passed
  - `--show-na`, shows linters that were not applicable
  - `--progress`, shows progress
  - `-t, `--timed`, prints timings
+ - `--fail-on`, exit with code `1` if any check fails with this warning level or higher: `"any"`, `"experimental"`, `"info"`, `"warning"`, `"important"`; `"none"` never fails on findings (default: `"none"`)
  - `--print-exceptions`, pprint encountered exceptions while linting
  - `--pretty-print`, print pretty
  - `-v, `--version`, prints version
  - `-h`, `--help`, show this help message and exit
+
+### Exit codes
+
+ - `0`, all inputs were linted and no check failed at or above the `--fail-on` level
+ - `1`, at least one check failed at or above the `--fail-on` level
+ - `2`, bad arguments, a missing or unreadable input, or an error while linting. All inputs are still processed.
+
+Use `--fail-on` to make a CI job fail when the data has issues, e.g. `--fail-on warning`.
 
 ### Linting with no context
 The example below lints a dataset with no context. The command can be run in the root of the repository:
@@ -122,7 +131,6 @@ The output should look something like:
 • info          (enum_detector)                 column: x8           just a few distinct values in 'column: x8', it could be an enum
 • info          (enum_detector)                 column: x4           just a few distinct values in 'column: x4', it could be an enum
 • info          (uncommon_signs)                column: x1           uncommon signs (+/-/NaN/0) present in 'column: x1'
-• info          (long_tailed_distrib)           column: x1           the distribution for 'column: x1' has 'long tails'
 • info          (negative_values)               column: x1           found negative values in 'column: x1'
 ```
 
@@ -146,7 +154,6 @@ which outputs,
 ! warning       (imbalanced_target_variable)    dataset              Imbalanced target column in 'dataset' for values=Any[0.0]
 • info          (enum_detector)                 column: col4         just a few distinct values in 'column: col4', it could be an enum
 • info          (uncommon_signs)                column: col4         uncommon signs (+/-/NaN/0) present in 'column: col4'
-• info          (long_tailed_distrib)           column: col4         the distribution for 'column: col4' has 'long tails'
 docker run -it --rm --volume=./test/data:/_data --volume=./config:/_config     0.01s user 0.02s system 0% cpu 3.130 total
 ```
 
@@ -196,9 +203,17 @@ Optional arguments:
  - `--kb-path`, path for the knowledge base file (default: `""`) (**not used**)
  - `--priming-code-path`, priming code file path (default: "")
  - `--priming-data-path`, priming data file path (default: "")
+ - `--max-concurrent-lints`, maximum number of lint requests processed at once; `0` means one per thread (default: `0`)
  - `--log-level`, logging level (default: `"error"`)
  - `-v`, `--version`, prints version
  - `-h`, `--help`, show help over parameters
+
+!!! note
+
+    Requests are linted in parallel, one per thread. The Docker image sets
+    `JULIA_NUM_THREADS=auto` (one thread per CPU); outside it, start Julia with
+    `-t auto` or set `JULIA_NUM_THREADS`. With a single thread, requests are
+    processed one at a time, so a large one delays all the others.
 
 !!! note
 
@@ -220,7 +235,7 @@ $ docker run -it --rm -p10000:10000 \
 ```
 Upon starting, the server outputs:
 ```
-[ Info: • Data linting server online @0.0.0.0:10000...
+[ Info: • Data linting server online @0.0.0.0:10000 (4 default threads, at most 4 concurrent lints)...
 [ Info: Listening on: 0.0.0.0:10000, thread id: 1
 ```
 
