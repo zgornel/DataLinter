@@ -2,6 +2,7 @@ using Test
 using Logging
 using DataLinter
 using Tables
+using CSV
 
 global_logger(ConsoleLogger(stdout, Logging.Error))  # supress test warnings
 
@@ -10,6 +11,7 @@ include("data.jl")
 include("linter.jl")
 include("rformula.jl")
 include("kb.jl")
+include("kb_native_extended_linters.jl")
 include("output.jl")
 include("version.jl")
 
