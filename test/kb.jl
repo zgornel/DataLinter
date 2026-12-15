@@ -1,3 +1,5 @@
+import DataLinter.LinterCore: FailedCheck, PassedCheck
+
 @testset "KnowledgeBase" begin
 
     using TOML
@@ -32,7 +34,6 @@
     end
 
     @testset "google baseline: long_tailed_distrib (DL-008)" begin
-        import DataLinter.LinterCore: FailedCheck, PassedCheck
         f = KBN.has_long_tailed_distribution
         lint_col(x; kwargs...) = f(eltype(x), x, skipmissing(x), "x"; kwargs...)
 
@@ -68,5 +69,19 @@
 
         # Not applicable to strings
         @test lint_col(["a", "b"]) isa DataLinter.LinterCore.NotAvailableCheck
+    end
+
+    @testset "has_uncommon_signs" begin
+        _check(v) = KBN.has_uncommon_signs(eltype(v), v, skipmissing(v), "x")
+
+        # balanced signs pass
+        @test _check([fill(1.0, 500); fill(-1.0, 500)]) isa PassedCheck
+        # a few NaNs among many values are uncommon
+        @test _check([fill(1.0, 2000); NaN]) isa FailedCheck
+        @test _check(Union{Missing, Float64}[fill(1.0, 2000); NaN; missing]) isa FailedCheck
+        # the threshold depends on the number of values
+        @test _check([fill(1, 1000 - 3); fill(-1, 3)]) isa PassedCheck   # <= 1000 values: threshold 2
+        @test _check([fill(1, 2000 - 3); fill(-1, 3)]) isa FailedCheck   # > 1000 values: threshold 5
+        @test _check([fill(1, 2000 - 6); fill(-1, 6)]) isa PassedCheck
     end
 end
