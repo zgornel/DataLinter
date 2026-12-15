@@ -18,7 +18,7 @@
             "y ~ poly(x, 2) + log(price) + I(z^2) + as.factor(region)" =>
                 (["y"], ["x", "price", "z", "region"]),
             "sales ~ price + `odd name`" => (["sales"], ["price", "odd name"]),
-            # Argument names, literals, constants and namespaces are not variables (DL-077)
+            # Argument names, literals, constants and namespaces are not variables
             "y ~ poly(x, degree=2)" => (["y"], ["x"]),
             "y ~ poly(x, degree = 2)" => (["y"], ["x"]),
             "y ~ ns(x, df=3)" => (["y"], ["x"]),
