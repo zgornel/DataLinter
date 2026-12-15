@@ -57,14 +57,14 @@ Full example configs are in the [config](https://github.com/zgornel/DataLinter/t
 |`circular_domain`|Identifies circular data (hours, degrees, etc.)|Angular / periodic data|-|
 |`many_missing_values`|Warns about columns with high missingness|Any dataset|`threshold`|
 |`negative_values`|Checks for negative values in a column|Count / amount columns|-|
-|`imbalanced_target_variable`|Detects imbalanced target classes|Classification targets|`threshold`, `unique_val_threshold`|
+|`imbalanced_target_variable`|Detects imbalanced target classes: a class fails below `threshold × n / n_classes`; a single-class target fails; numeric targets are skipped when `analysis_subtype = "regression"`|Classification targets|`threshold`, `unique_val_threshold`|
 |`vif_colinearity`|Detects high multicolinearity using VIF |Numerical data|`vif_threshold`|
 |`cnc_colinearity`|Detects high multicolinearity using condition number analysis |Numerical data|`cnc_threshold`|
 
 ### R language specific linters
 |Linter|Description|Model Context|Key Parameters (see config/)|
 |------|-----------|-------------|----------------------------|
-|`R_imbalanced_target_variable`|Checks target variable imbalance in any regression function with a formula|Regression algorithms|`threshold`|
+|`R_imbalanced_target_variable`|Checks target variable imbalance in any modelling function with a formula (same rule as `imbalanced_target_variable`; numeric targets of `lm`, `lmer`, `rlm`, `nls` are skipped)|Classification algorithms|`threshold`, `unique_val_threshold`|
 |`R_glmmTMB_binomial_modelling`|Validates link parameter for binomial family in `glmmTMB`|glmmTMB binomial|`acceptable_link_values`|
 |`R_glm_modelling`|Ensures correct target variable values and family agrement in `glm`|Logistic regression|-|
 |`R_colinearity_with_target`|Detects whether any predictor variable is highly colinear with the target|Regression algorithms|`threshold`, `algorithms`|
