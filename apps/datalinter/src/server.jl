@@ -57,6 +57,10 @@ function get_server_commandline_arguments(args::Vector{String})
         help = "priming code file path"
         default = ""
         arg_type = String
+        "--max-concurrent-lints"
+        help = "maximum number of lint requests processed at once; 0 means one per thread of the default pool (start with `-t auto` or JULIA_NUM_THREADS=auto for more than one)"
+        arg_type = Int
+        default = 0
         "--log-level"
         help = "logging level"
         default = "error"
@@ -165,27 +169,38 @@ function real_main()
     #######################
     # Start I/O server(s) #
     # ################### #
-    linting_server(http_ip, http_port; config, kb)
+    linting_server(http_ip, http_port; config, kb, max_concurrent_lints = args["max-concurrent-lints"])
     return 0
 end
 
 
-function linting_server(addr = LOCALHOST_IP, port = SERVER_HTTP_PORT; config = nothing, kb = nothing)
+function linting_server(addr = LOCALHOST_IP, port = SERVER_HTTP_PORT; config = nothing, kb = nothing, max_concurrent_lints = 0)
     #Checks
     if port <= 0
         @error "HTTP port $(repr(port)) is not valid. Exiting..."
         return 2
     end
+    if max_concurrent_lints < 0
+        @error "Maximum concurrent lints $(repr(max_concurrent_lints)) is not valid. Exiting..."
+        return 2
+    end
+
+    # Linting is CPU-bound and runs in the :default thread pool. With one thread
+    # there, requests are processed one after the other.
+    nthreads = Threads.nthreads(:default)
+    nthreads == 1 && @warn "One thread in the default pool: lint requests will run one at a time. Start with `-t auto` or JULIA_NUM_THREADS=auto."
+    max_concurrent_lints = ifelse(max_concurrent_lints == 0, nthreads, max_concurrent_lints)
+    lint_slots = Base.Semaphore(max_concurrent_lints)
 
     # Define REST endpoints to dispatch to "service" functions
     ROUTER = HTTP.Router()
     HTTP.register!(ROUTER, "GET", "/**", make_http_response ∘ noop_req_handler)
     HTTP.register!(ROUTER, "GET", "/api/kill", make_http_response ∘ kill_req_handler)
     HTTP.register!(ROUTER, "POST", "/**", make_http_response ∘ noop_req_handler)
-    HTTP.register!(ROUTER, "POST", "/api/lint", make_http_response ∘ linting_handler_wrapper(config, kb))
+    HTTP.register!(ROUTER, "POST", "/api/lint", make_http_response ∘ linting_handler_wrapper(config, kb, lint_slots))
 
     # Start serving requests
-    @info "• Data linting server online @$addr:$port..."
+    @info "• Data linting server online @$addr:$port ($nthreads default threads, at most $max_concurrent_lints concurrent lints)..."
     return HTTP.serve(ROUTER, addr, port; read_timeout = 60)
 end
 
@@ -328,10 +343,15 @@ kill_req_handler(req::HTTP.Request) = begin
     return 0
 end
 
-linting_handler_wrapper(config, kb) = (req::HTTP.Request) -> begin
+# HTTP.jl runs every connection handler in the :interactive thread pool, so CPU-bound
+# work there delays all other requests. Parsing, linting and formatting all run in a
+# task in the :default pool instead; `lint_slots` bounds how many run at once (DL-090).
+linting_handler_wrapper(config, kb, lint_slots::Base.Semaphore) = (req::HTTP.Request) -> begin
     @debug "HTTP request $(req.target) received."
     try
-        return handle_linting_request(req, config, kb)
+        return Base.acquire(lint_slots) do
+            fetch(Threads.@spawn :default handle_linting_request(req, config, kb))
+        end       
     catch err
         e = err isa TaskFailedException ? err.task.exception : err  # linting runs in a task
         if e isa RequestError
@@ -341,6 +361,7 @@ linting_handler_wrapper(config, kb) = (req::HTTP.Request) -> begin
             @error "Linting error: $(short_error_message(e))"
             return ErrorResult(500, "Linting failed: $(short_error_message(e))")
         end
+
     end
 end
 
@@ -348,8 +369,7 @@ function handle_linting_request(req::HTTP.Request, config, kb)
     r = parse_linting_request(String(req.body))
     data_ctx = build_request_data_context(r.data, r.code; r.delim, r.header)
     @debug "Data context loaded succesfully:\n$data_ctx"
-
-    lintout = fetch(Threads.@spawn :default DataLinter.lint(data_ctx, kb; config, r.linters))
+    lintout = DataLinter.lint(data_ctx, kb; config, r.linters)
     buffer = IOBuffer()
     process_output(lintout; r.output_type, buffer, r.show_passing, r.show_stats, r.show_na, r.pretty_print)
     string_buf = read(seekstart(buffer), String)
