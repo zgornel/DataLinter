@@ -1,5 +1,31 @@
 has_only_these_values(thesevalues) = valstocheck -> isempty(symdiff(thesevalues, unique(valstocheck)))
 
+"""
+    check_binomial_target(tc_vals, family)
+
+Check that the unique, non-missing target values `tc_vals` are a valid response
+for R's `glm(..., family = binomial)`. Accepted are:
+  • numeric (including `Bool`) values in [0, 1], i.e. 0/1 outcomes or proportions;
+  • at most two distinct values of any other type (factors, strings).
+A target with a single class is reported separately. Returns `(check::Bool, fail_msg::String)`.
+"""
+function check_binomial_target(tc_vals, family)
+    nvals = length(tc_vals)
+    if nvals == 0
+        return false, "\'$family\' family with no non-missing target values"
+    elseif all(v -> v isa Real, tc_vals)
+        if !all(v -> 0 <= v <= 1, tc_vals)
+            return false, "\'$family\' family with numeric target values outside [0, 1]"
+        end
+    elseif nvals > 2
+        return false, "\'$family\' family with $nvals unique target values"
+    end
+    if nvals == 1
+        return false, "\'$family\' family with a single target class ($(only(tc_vals)))"
+    end
+    return true, ""
+end
+
 const ACCEPTABLE_LINK_VALUES = ["logit", "probit", "log-log", "cloglog", "cauchit"]
 
 # Returns target and predictor variables from a R formula
@@ -85,10 +111,7 @@ function is_glm_data_correctly_modelled(
         check = true
         fail_msg = ""
         if family == "\"binomial\"" || family == "binomial"
-            check &= has_only_these_values([0.0, 1.0])(tc_vals)
-            if !check
-                fail_msg = "\'$family\' family with $(length(tc_vals)) unique target values"
-            end
+            check, fail_msg = check_binomial_target(tc_vals, family)
         elseif family == "\"poisson\"" || family == "poisson"
             check &= all(>=(0), tc_vals) && all(isinteger, tc_vals)
             if !check
