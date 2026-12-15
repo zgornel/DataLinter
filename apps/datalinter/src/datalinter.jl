@@ -55,11 +55,10 @@ function get_arguments(args::Vector{String})
         help = "logging level"
         default = "error"
         "--linters"
-        help = "linter groups to use. Avaliable: \"google\", \"extended\", \"r\", \"python\", \"all\""
-        nargs = '*'
-        default = ["all"]
+        help = "comma-separated linter groups to use, e.g. \"google,r\"; can be repeated. " *
+            "Available: \"google\", \"extended\", \"r\", \"python\", \"all\" (default: \"all\")"
         arg_type = String
-        action = :store_arg
+        action = :append_arg
         "--show-stats"
         help = "shows statistics"
         action = :store_true
@@ -100,7 +99,7 @@ end
 ########################
 function julia_main()::Cint  # for compilation to executable
     try
-        return real_main()   # actual main function
+        return Cint(real_main())  # actual main function; its return value is the exit status
     catch
         Base.invokelatest(Base.display_error, Base.catch_stack())
         return EXIT_ERROR
@@ -109,6 +108,17 @@ end
 
 
 """
+    parse_linter_groups(values)
+
+Split the values given to `--linters` on commas. Returns `["all"]` if
+the option was not given. Empty entries (e.g. from a trailing comma) are dropped.
+"""
+function parse_linter_groups(values)
+    isempty(values) && return ["all"]
+    return unique!([String(strip(g)) for v in values for g in split(v, ',') if !isempty(strip(g))])
+end
+
+"""  
     has_findings(lintout, fail_on_level)
 
 Return `true` if `lintout` has a failed check whose warning level is at least
@@ -149,6 +159,10 @@ function real_main()
     global_logger(logger)
     ### Lint input(s)
     codepath = args["code-path"]
+    if !isempty(codepath) && !isfile(codepath)
+        @error "Code file not found (--code-path \"$codepath\"), will exit."
+        return 2
+    end
     configpath = args["config-path"]
     if isempty(configpath) || !isfile(configpath)
         @error "Config file not correctly specified (--config-path), will exit."
@@ -159,6 +173,15 @@ function real_main()
         @error "Unknown --fail-on level '$(args["fail-on"])'. Use one of: $(join(sort(collect(keys(FAIL_ON_LEVELS))), ", "))."
         return EXIT_ERROR
     end
+    linters = parse_linter_groups(args["linters"])
+    try
+        isempty(linters) && throw(ArgumentError("no linter groups given"))
+        DataLinter.KnowledgeBaseNative.check_linter_groups(linters)
+    catch e
+        e isa ArgumentError || rethrow()
+        @error "Invalid --linters value: $(e.msg). Will exit."
+        return 2
+    end
     fail_on_level = FAIL_ON_LEVELS[fail_on]
     kbpath = args["kb-path"]
     if isempty(kbpath) || !isfile(kbpath)
@@ -166,7 +189,6 @@ function real_main()
     end
     output_type = Symbol(args["output-type"])
     filepaths = unique!(args["input(s)"])
-    linters = unique!(args["linters"])
     show_stats = args["show-stats"]
     show_passing = args["show-passing"]
     show_na = args["show-na"]

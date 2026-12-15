@@ -79,12 +79,12 @@ Positional arguments:
  - `input(s)`, file(s) to be linted
 
 Optional arguments:
- - `--code-path`, path to code file (default: `""`)
+ - `--code-path`, path to code file (default: `""`); a path that does not exist is an error
  - `--kb-path`, path for the knowledge base file (default: `""`) (**not used**)
  - `--config-path`, path for the `.toml` configuration file (default: `""`)
  - `--output-type`, output type `"text"`, `"json"` or `"html"` (default: `"text"`)
  - `--log-level`, logging level (default: `"error"`)
- - `--linters`, list of linter groups to use. Avaliable: `"google"`, `"extended"`, `"r"`, `"python"`, `"all"` (default: `"all"`)
+ - `--linters`, comma-separated linter groups to use, e.g. `--linters google,r`; the option can be repeated. Available: `"google"`, `"extended"`, `"r"`, `"python"`, `"all"` (default: `"all"`). An unknown group is an error.
  - `--show-stats`, shows statistics
  - `--show-passing` shows linters that passed
  - `--show-na`, shows linters that were not applicable
