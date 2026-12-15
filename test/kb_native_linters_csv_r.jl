@@ -87,4 +87,22 @@
         @test glm_result([1, 2, 1, 2, 1, 2]) isa FailedCheck
         @test glm_result(["a", "b", "c", "a", "b", "c"]) isa FailedCheck
     end
+
+    @testset "has_duplicates (regression fix)" begin
+        import DataLinter.KnowledgeBaseNative: has_duplicates
+        import DataLinter.LinterCore: PassedCheck, FailedCheck, NotAvailableCheck
+
+        _tbl(; kw...) = Ref(Tables.Columns(NamedTuple(kw)))
+        # In-memory columns
+        @test has_duplicates(_tbl(a = [1, 2, 1], b = ["x", "y", "x"])) isa FailedCheck
+        @test has_duplicates(_tbl(a = [1, 2, 1], b = ["x", "y", "z"])) isa PassedCheck
+        @test has_duplicates(_tbl(a = [1, 2, 3])) isa PassedCheck
+        # `missing` and `NaN` values compare equal to themselves
+        @test has_duplicates(_tbl(a = [missing, 1, missing], b = [NaN, 2.0, NaN])) isa FailedCheck
+        # Matrix-backed table
+        @test has_duplicates(Ref(Tables.table([1 2; 3 4; 1 2]))) isa FailedCheck
+        @test has_duplicates(Ref(Tables.table([1 2; 3 4; 5 6]))) isa PassedCheck
+        # Non-table input
+        @test has_duplicates(Ref([1, 1])) isa NotAvailableCheck
+    end
 end
