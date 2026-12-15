@@ -10,9 +10,9 @@ const PYTHON_BASELINE_LINTERS = [
     # `LintingContext` differs between languages.
     (
         name = :Python_imbalanced_target_variable,
-        description = """Tests that target variable values are balanced (no class less than θ%)""",
+        description = """Tests that target variable values are balanced (no class below θ × its share under a uniform distribution)""",
         f = is_imbalanced_target_variable,
-        failure_message = (name, result) -> "Imbalanced target column in '$name' for value(s) $(process_for_printing(result.info))",
+        failure_message = imbalanced_target_failure_message,
         correct_message = (name, args...) -> "Target variable values are balanced",
         warn_level = "warning",
         query = "{{object::IDENTIFIER}}.fit({{data_variable::IDENTIFIER}}, {{target_variable::IDENTIFIER}})",
