@@ -55,7 +55,7 @@
         @test normalize_r_family("myfam") == "myfam"
     end
 
-    @testset "R_glm_modelling family forms (DL-074)" begin
+    @testset "R_glm_modelling family forms" begin
         import DataLinter.LinterCore: PassedCheck, FailedCheck, NotAvailableCheck
         TEST_PATH = abspath(dirname(@__FILE__))
         config = DataLinter.LinterCore.load_config(joinpath(TEST_PATH, "test_config.toml"))
