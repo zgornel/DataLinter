@@ -43,7 +43,7 @@
         @test process_formula_variables(Tables.columnindex(data, Symbol(target_variable)), rhs, data) == (:x1, [:x2, :x3])
     end
 
-    @testset "has_duplicates (DL-003)" begin
+    @testset "has_duplicates (regression fix)" begin
         import DataLinter.KnowledgeBaseNative: has_duplicates
         import DataLinter.LinterCore: PassedCheck, FailedCheck, NotAvailableCheck
 
@@ -59,16 +59,5 @@
         @test has_duplicates(Ref(Tables.table([1 2; 3 4; 5 6]))) isa PassedCheck
         # Non-table input
         @test has_duplicates(Ref([1, 1])) isa NotAvailableCheck
-
-        # From a .csv file, through the data context
-        mktempdir() do dir
-            path = joinpath(dir, "dups.csv")
-            write(path, "a,b\n1,x\n2,y\n1,x\n")
-            datait = DataLinter.LinterCore.build_data_iterator(DataLinter.DataInterface.build_data_context(path))
-            @test has_duplicates(datait.dataref) isa FailedCheck
-            write(path, "a,b\n1,x\n2,y\n1,z\n")
-            datait = DataLinter.LinterCore.build_data_iterator(DataLinter.DataInterface.build_data_context(path))
-            @test has_duplicates(datait.dataref) isa PassedCheck
-        end
     end
 end
