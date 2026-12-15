@@ -81,4 +81,91 @@
         @test glm_result(three_class, "gaussian()") isa PassedCheck
         @test glm_result(three_class, "my_family") isa NotAvailableCheck
     end
+  
+    @testset "is_near_zero_variance (caret::nearZeroVar criteria)" begin
+        import DataLinter.KnowledgeBaseNative: is_near_zero_variance
+        noise = sin.(1:200)  # deterministic, all distinct, in [-1, 1]
+        # Zero variance
+        @test is_near_zero_variance(zeros(200))
+        @test is_near_zero_variance(fill(3, 200))
+        @test is_near_zero_variance(Union{Missing, Float64}[missing; fill(1.0, 199)])
+        @test is_near_zero_variance(Union{Missing, Float64}[missing, missing])
+        @test is_near_zero_variance(fill("a", 50))
+        # Near-zero variance: freq ratio 199 > 19, 1% unique <= 10%
+        @test is_near_zero_variance([zeros(199); 1.0])
+        @test is_near_zero_variance([fill("a", 199); "b"])
+        # Not near-zero variance, regardless of location/scale
+        @test !is_near_zero_variance(1.0e6 .+ 5 .* noise)
+        @test !is_near_zero_variance(50 .+ 10 .* noise)
+        @test !is_near_zero_variance(1.0e-8 .* noise)
+        @test !is_near_zero_variance(repeat([0, 1], 100))
+        # Frequent dominant value but many unique values: not flagged (percent unique > 10%)
+        @test !is_near_zero_variance([zeros(150); 1.0:50.0])
+        # Thresholds are configurable
+        @test !is_near_zero_variance([zeros(199); 1.0]; freq_cut = 200)
+        @test !is_near_zero_variance([zeros(199); 1.0]; unique_cut = 0.5)
+    end
+    
+    @testset "check_binomial_target" begin
+        import DataLinter.KnowledgeBaseNative: check_binomial_target
+        fam = "binomial"
+        # Valid targets
+        @test first(check_binomial_target([0.0, 1.0], fam))
+        @test first(check_binomial_target([1, 0], fam))
+        @test first(check_binomial_target([true, false], fam))
+        @test first(check_binomial_target([0.0, 0.25, 0.5, 1.0], fam))  # proportions
+        @test first(check_binomial_target(["yes", "no"], fam))
+        @test first(check_binomial_target([:a, :b], fam))
+        # Invalid targets
+        @test !first(check_binomial_target([1, 2], fam))
+        @test !first(check_binomial_target([-0.5, 0.5], fam))
+        @test !first(check_binomial_target(["a", "b", "c"], fam))
+        @test !first(check_binomial_target([], fam))
+        # Single class is reported separately
+        check, msg = check_binomial_target([1.0], fam)
+        @test !check && occursin("single target class", msg)
+        check, msg = check_binomial_target(["yes"], fam)
+        @test !check && occursin("single target class", msg)
+    end
+
+    @testset "R_glm_modelling (binomial)" begin
+        import DataLinter.LinterCore: PassedCheck, FailedCheck
+        TEST_PATH = abspath(dirname(@__FILE__))
+        config = DataLinter.LinterCore.load_config(joinpath(TEST_PATH, "test_config.toml"))
+        code = "m <- glm(y ~ x, data = df, family = binomial)"
+        function glm_result(ycol)
+            mktempdir() do dir
+                path = joinpath(dir, "data.csv")
+                write(path, "y,x\n" * join(["$y,$i" for (i, y) in enumerate(ycol)], "\n") * "\n")
+                ctx = DataLinter.DataInterface.build_data_context(path, code)
+                out = DataLinter.lint(ctx, nothing; config = config)
+                results = [r for ((l, _), r) in out if l.name == :R_glm_modelling]
+                return only(results)
+            end
+        end
+        @test glm_result(["yes", "no", "no", "yes", "", "no"]) isa PassedCheck
+        @test glm_result([0, 1, 1, 0, 1, 0]) isa PassedCheck
+        @test glm_result([0.1, 0.5, 0.9, 1.0, 0.0, 0.3]) isa PassedCheck
+        @test glm_result([1, 1, 1, 1, 1, 1]) isa FailedCheck
+        @test glm_result([1, 2, 1, 2, 1, 2]) isa FailedCheck
+        @test glm_result(["a", "b", "c", "a", "b", "c"]) isa FailedCheck
+    end
+
+    @testset "has_duplicates (regression fix)" begin
+        import DataLinter.KnowledgeBaseNative: has_duplicates
+        import DataLinter.LinterCore: PassedCheck, FailedCheck, NotAvailableCheck
+
+        _tbl(; kw...) = Ref(Tables.Columns(NamedTuple(kw)))
+        # In-memory columns
+        @test has_duplicates(_tbl(a = [1, 2, 1], b = ["x", "y", "x"])) isa FailedCheck
+        @test has_duplicates(_tbl(a = [1, 2, 1], b = ["x", "y", "z"])) isa PassedCheck
+        @test has_duplicates(_tbl(a = [1, 2, 3])) isa PassedCheck
+        # `missing` and `NaN` values compare equal to themselves
+        @test has_duplicates(_tbl(a = [missing, 1, missing], b = [NaN, 2.0, NaN])) isa FailedCheck
+        # Matrix-backed table
+        @test has_duplicates(Ref(Tables.table([1 2; 3 4; 1 2]))) isa FailedCheck
+        @test has_duplicates(Ref(Tables.table([1 2; 3 4; 5 6]))) isa PassedCheck
+        # Non-table input
+        @test has_duplicates(Ref([1, 1])) isa NotAvailableCheck
+    end
 end

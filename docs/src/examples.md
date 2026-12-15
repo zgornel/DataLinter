@@ -90,10 +90,19 @@ Optional arguments:
  - `--show-na`, shows linters that were not applicable
  - `--progress`, shows progress
  - `-t, `--timed`, prints timings
+ - `--fail-on`, exit with code `1` if any check fails with this warning level or higher: `"any"`, `"experimental"`, `"info"`, `"warning"`, `"important"`; `"none"` never fails on findings (default: `"none"`)
  - `--print-exceptions`, pprint encountered exceptions while linting
  - `--pretty-print`, print pretty
  - `-v, `--version`, prints version
  - `-h`, `--help`, show this help message and exit
+
+### Exit codes
+
+ - `0`, all inputs were linted and no check failed at or above the `--fail-on` level
+ - `1`, at least one check failed at or above the `--fail-on` level
+ - `2`, bad arguments, a missing or unreadable input, or an error while linting. All inputs are still processed.
+
+Use `--fail-on` to make a CI job fail when the data has issues, e.g. `--fail-on warning`.
 
 ### Linting with no context
 The example below lints a dataset with no context. The command can be run in the root of the repository:
@@ -122,7 +131,6 @@ The output should look something like:
 • info          (enum_detector)                 column: x8           just a few distinct values in 'column: x8', it could be an enum
 • info          (enum_detector)                 column: x4           just a few distinct values in 'column: x4', it could be an enum
 • info          (uncommon_signs)                column: x1           uncommon signs (+/-/NaN/0) present in 'column: x1'
-• info          (long_tailed_distrib)           column: x1           the distribution for 'column: x1' has 'long tails'
 • info          (negative_values)               column: x1           found negative values in 'column: x1'
 ```
 
@@ -146,7 +154,6 @@ which outputs,
 ! warning       (imbalanced_target_variable)    dataset              Imbalanced target column in 'dataset' for values=Any[0.0]
 • info          (enum_detector)                 column: col4         just a few distinct values in 'column: col4', it could be an enum
 • info          (uncommon_signs)                column: col4         uncommon signs (+/-/NaN/0) present in 'column: col4'
-• info          (long_tailed_distrib)           column: col4         the distribution for 'column: col4' has 'long tails'
 docker run -it --rm --volume=./test/data:/_data --volume=./config:/_config     0.01s user 0.02s system 0% cpu 3.130 total
 ```
 

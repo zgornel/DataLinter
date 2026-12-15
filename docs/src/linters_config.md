@@ -53,7 +53,7 @@ Full example configs are in the [config](https://github.com/zgornel/DataLinter/t
 |`duplicate_examples`|Finds identical duplicate rows|Any dataset|-|
 |`empty_example`|Detects completely empty rows|Any dataset|-|
 |`uncommon_signs`|Flags numerical columns with very few opposite signs|Signed numeric data|-|
-|`long_tailed_distrib`|Detects long-tailed distributions|Numerical features|`drop_proportion`, `zscore_multiplier`|
+|`long_tailed_distrib`|Detects extrema (e.g. placeholder values like -999) that pull the mean away from the rest of the values|Numerical features|`zscore_threshold`|
 |`circular_domain`|Identifies circular data (hours, degrees, etc.)|Angular / periodic data|-|
 |`many_missing_values`|Warns about columns with high missingness|Any dataset|`threshold`|
 |`negative_values`|Checks for negative values in a column|Count / amount columns|-|
@@ -72,4 +72,4 @@ Full example configs are in the [config](https://github.com/zgornel/DataLinter/t
 |`R_variables_present_in_data`|Checks that variables present in the formula are also present in the data as columns|Regression algorithms| |
 |`R_high_cardinality_categoricals`|Checks for categorical predictors with too many unique levels relative to sample size|Regression algorithms|`threshold`, `algorithms`|
 |`R_numeric_scale_imbalance`|Detects numeric predictors with vastly different magnitudes/scales|Regression algorithms|`numeric_scale_threshold`|
-|`R_near_zero_variance_predictors`|Flags numeric predictors with near-zero variance values (using relative variance thresholds)|`variance_threshold`, `algorithms`|
+|`R_near_zero_variance_predictors`|Flags predictors with zero or near-zero variance (`caret::nearZeroVar` criteria)|Regression algorithms|`freq_cut`, `unique_cut`, `algorithms`|

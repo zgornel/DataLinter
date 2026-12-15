@@ -1,5 +1,31 @@
 has_only_these_values(thesevalues) = valstocheck -> isempty(symdiff(thesevalues, unique(valstocheck)))
 
+"""
+    check_binomial_target(tc_vals, family)
+
+Check that the unique, non-missing target values `tc_vals` are a valid response
+for R's `glm(..., family = binomial)`. Accepted are:
+  • numeric (including `Bool`) values in [0, 1], i.e. 0/1 outcomes or proportions;
+  • at most two distinct values of any other type (factors, strings).
+A target with a single class is reported separately. Returns `(check::Bool, fail_msg::String)`.
+"""
+function check_binomial_target(tc_vals, family)
+    nvals = length(tc_vals)
+    if nvals == 0
+        return false, "\'$family\' family with no non-missing target values"
+    elseif all(v -> v isa Real, tc_vals)
+        if !all(v -> 0 <= v <= 1, tc_vals)
+            return false, "\'$family\' family with numeric target values outside [0, 1]"
+        end
+    elseif nvals > 2
+        return false, "\'$family\' family with $nvals unique target values"
+    end
+    if nvals == 1
+        return false, "\'$family\' family with a single target class ($(only(tc_vals)))"
+    end
+    return true, ""
+end
+
 const ACCEPTABLE_LINK_VALUES = ["logit", "probit", "log-log", "cloglog", "cauchit"]
 
 # Returns target and predictor variables from a R formula
@@ -345,14 +371,39 @@ end
 check_numeric_scale_imbalance(dataref, args...; kwargs...) = NotAvailableCheck()
 
 const NEAR_ZERO_VARIANCE_ALGORITHMS = ["lm", "glm", "glmmTMB"]
-const DEFAULT_NZ_VARIANCE_THRESHOLD = 100
+const DEFAULT_NZV_FREQ_CUT = 95 / 5     # caret::nearZeroVar default `freqCut`
+const DEFAULT_NZV_UNIQUE_CUT = 10       # caret::nearZeroVar default `uniqueCut` (percent)
+
+"""
+    is_near_zero_variance(v; freq_cut=95/5, unique_cut=10)
+
+Return `true` if the vector `v` is a zero- or near-zero-variance predictor,
+following the `caret::nearZeroVar` criteria. Missing values are ignored when
+counting values, but count towards the length used for the percentage of
+unique values (as in caret). A predictor is flagged when:
+  - it has at most one distinct non-missing value (zero variance), or
+  - the ratio between the frequencies of the most common and second most
+    common values is larger than `freq_cut` AND the percentage of distinct
+    values out of the number of samples is at most `unique_cut`.
+"""
+function is_near_zero_variance(v; freq_cut = DEFAULT_NZV_FREQ_CUT, unique_cut = DEFAULT_NZV_UNIQUE_CUT)
+    n = length(v)
+    counts = countmap(collect(skipmissing(v)))
+    n_unique = length(counts)
+    n_unique <= 1 && return true  # zero variance (constant or all missing)
+    freqs = sort!(collect(values(counts)); rev = true)
+    freq_ratio = freqs[1] / freqs[2]
+    percent_unique = 100 * n_unique / n
+    return freq_ratio > freq_cut && percent_unique <= unique_cut
+end
 
 function check_near_zero_variance_predictors(
         dataref::Base.RefValue{<:Tables.AbstractColumns},
         linting_ctx,
         args...;
         algorithms = NEAR_ZERO_VARIANCE_ALGORITHMS,
-        variance_threshold = DEFAULT_NZ_VARIANCE_THRESHOLD
+        freq_cut = DEFAULT_NZV_FREQ_CUT,
+        unique_cut = DEFAULT_NZV_UNIQUE_CUT
     )
     try
         tbl = dataref[]
@@ -362,22 +413,19 @@ function check_near_zero_variance_predictors(
         if alg ∉ algorithms
             return NotAvailableCheck(info = "unknown algorithm '$alg'")
         end
-        nz_variances = Dict()
+        data_columns = Tables.columnnames(tbl)
+        nzv_predictors = Symbol[]
         for pv in process_column_for_indexing.(predictor_variables)
-            try
-                _vals = getindex(tbl, pv)
-                nvar = std(_vals)^2 / abs(mean(_vals))
-                if nvar < variance_threshold
-                    push!(nz_variances, pv => float(nvar))
-                end
-            catch
-                # do nothing if fails
+            # Predictors absent from the data are reported by `R_variables_present_in_data`
+            pv ∈ data_columns || continue
+            if is_near_zero_variance(getindex(tbl, pv); freq_cut, unique_cut)
+                push!(nzv_predictors, pv)
             end
         end
-        if isempty(nz_variances)
+        if isempty(nzv_predictors)
             return PassedCheck()
         else
-            return FailedCheck(info = process_for_printing(collect(keys(nz_variances))))
+            return FailedCheck(info = process_for_printing(nzv_predictors))
         end
     catch e
         @debug "check_near_zero_variance_predictors: Failed\n$e"
@@ -500,13 +548,13 @@ const R_BASELINE_LINTERS = [
         requirements = Dict("iterable_type" => :dataset, "linting_ctx" => true),
     ),
 
-    # Flags numeric predictors with near-zero variance values (using relative variance thresholds)
+    # Flags predictors with zero or near-zero variance (caret::nearZeroVar criteria)
     (
         name = :R_near_zero_variance_predictors,
-        description = """Flags numeric predictors with near-zero variance values (using relative variance thresholds)""",
+        description = """Flags predictors with zero or near-zero variance (caret::nearZeroVar frequency ratio and percent unique criteria)""",
         f = check_near_zero_variance_predictors,
-        failure_message = (name, result) -> "Found numerical predictors $(result.info) with near-zero variance",
-        correct_message = (name, args...) -> "No numerical predictors with near-zero variance found",
+        failure_message = (name, result) -> "Found predictors $(result.info) with zero or near-zero variance",
+        correct_message = (name, args...) -> "No predictors with zero or near-zero variance found",
         warn_level = "warning",
         query = "{{algorithm::IDENTIFIER}}({{target_variable::IDENTIFIER}}~{{predictor_variables::IDENTIFIER}}, {{::IDENTIFIER}}={{::IDENTIFIER}})",
         query_match_type = :speculative,
