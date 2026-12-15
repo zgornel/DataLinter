@@ -61,7 +61,7 @@ function process_for_printing(iterable; joinchar = ", ", maxlen = 50)
             string(iterable)
         end
     if length(output) > maxlen
-        output = output[1:maxlen] * "... (" * string(length(iterable)) *" in total)"
+        output = first(output, maxlen) * "... ("* string(length(iterable)) *" in total)"
     end
     return output
 end
