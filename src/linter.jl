@@ -265,7 +265,11 @@ function lint(
             _t = @timed begin
                 # Code-only linting: runs once against the code, whether or not data is present
                 if !isnothing(code) && applicable(linter, linting_ctx, :code_only)
-                    result = linter.f(code, linting_ctx; linter_kwargs...)
+                    result = try
+                        linter.f(code, linting_ctx; linter_kwargs...)
+                    catch ex
+                        NotAvailableCheck("Linter '$(linter.name)' failed for code with a $(typeof(ex))")
+                    end
                     #Note: location of issue in code has to be added here
                     push!(lintout, (linter, "code") => result)
                     progress && next!(_progress, spinner = SPINNER)
