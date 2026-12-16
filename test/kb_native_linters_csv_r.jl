@@ -78,7 +78,7 @@
         @test process_formula_variables(Tables.columnindex(data, Symbol(target_variable)), rhs, data) == (:x1, [:x2, :x3])
     end
 
-    @testset "Numeric scale imbalance (DL-013)" begin
+    @testset "Numeric scale imbalance" begin
         import DataLinter.LinterCore: Linter, build_linting_context, PassedCheck, FailedCheck
         import DataLinter.KnowledgeBaseNative: R_BASELINE_LINTERS, check_numeric_scale_imbalance
         _linter = Linter(; only(filter(l -> l.name == :R_numeric_scale_imbalance, R_BASELINE_LINTERS))...)
@@ -237,7 +237,7 @@
         @test has_duplicates(Ref([1, 1])) isa NotAvailableCheck
     end
 
-    @testset "Missing target values and model family (DL-078)" begin
+    @testset "Missing target values and model family" begin
         import DataLinter.LinterCore: Linter, build_linting_context,
             PassedCheck, FailedCheck, NotAvailableCheck
         import DataLinter.KnowledgeBaseNative: R_BASELINE_LINTERS, extract_capture_value, normalize_r_family,

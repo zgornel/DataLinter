@@ -20,7 +20,7 @@
         show_na = false
     ) == nothing  # just run it
 
-    # HTML output with results and with nothing to show (DL-014)
+    # HTML output with results and with nothing to show
     for (lintout, show_passing) in ((out, true), (out, false), (empty(out), false))
         buf = IOBuffer()
         @test OI.process_output(
@@ -35,7 +35,7 @@
     end
 end
 
-@testset "Messages with non-ASCII values (DL-088)" begin
+@testset "Messages with non-ASCII values" begin
     import DataLinter.KnowledgeBaseNative: process_for_printing
     import DataLinter.LinterCore: Linter, FailedCheck, PassedCheck
     import DataLinter.OutputInterface as OI
