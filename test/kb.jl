@@ -38,9 +38,9 @@ import DataLinter.LinterCore: FailedCheck, PassedCheck
         @test "all" in KBN.linter_groups()
         @test !isempty(KBN.build_linters(kb, nothing; linters = ["all"]))
         @test !isempty(KBN.build_linters(kb, nothing; linters = Any["google", "r"]))  # e.g. from JSON
-        # a string is rejected instead of being iterated by character (DL-075)
+        # a string is rejected instead of being iterated by character)
         @test_throws ArgumentError KBN.build_linters(kb, nothing; linters = "all")
-        # unknown groups are rejected instead of being dropped (DL-075)
+        # unknown groups are rejected instead of being dropped
         @test_throws ArgumentError KBN.build_linters(kb, nothing; linters = ["gogle"])
         @test_throws ArgumentError KBN.build_linters(kb, nothing; linters = ["google", "data.csv"])
     end
@@ -48,7 +48,7 @@ import DataLinter.LinterCore: FailedCheck, PassedCheck
     @testset "cli_linting_workflow: --code-path" begin
         datapath = joinpath(@__DIR__, "data", "data.csv")
         configpath = joinpath(@__DIR__, "test_config.toml")
-        # a missing code file is an error, not silently empty code (DL-092)
+        # a missing code file is an error, not silently empty code
         @test_throws ArgumentError DataLinter.cli_linting_workflow(
             datapath, joinpath(@__DIR__, "code", "missing.r"), "", configpath; buffer = IOBuffer()
         )
@@ -56,7 +56,7 @@ import DataLinter.LinterCore: FailedCheck, PassedCheck
         @test !isempty(lintout)
     end
 
-    @testset "google baseline: long_tailed_distrib (DL-008)" begin
+    @testset "google baseline: long_tailed_distrib" begin
         f = KBN.has_long_tailed_distribution
         lint_col(x; kwargs...) = f(eltype(x), x, skipmissing(x), "x"; kwargs...)
 

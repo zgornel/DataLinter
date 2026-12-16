@@ -10,7 +10,7 @@
     labels = [isodd(i) ? "a" : "b" for i in 1:n]
     ref(; kw...) = Ref(Tables.Columns((; kw...)))
 
-    @testset "vif_colinearity (DL-004)" begin
+    @testset "vif_colinearity" begin
         # Non-numeric columns are ignored instead of producing a false 'singular matrix' failure
         @test high_vif(ref(x1 = x1, label = labels, x2 = x2, x3 = x3), nothing) isa PassedCheck
         @test high_vif(ref(x1 = x1, x2 = Union{Missing, Float64}[missing; x2[2:end]], label = labels), nothing) isa PassedCheck
@@ -34,7 +34,7 @@
         @test high_vif(ref(x1 = x1[1:2], x2 = x2[1:2]), nothing) isa NotAvailableCheck
     end
 
-    @testset "vif_colinearity detects all perfect colinearity (DL-073)" begin
+    @testset "vif_colinearity detects all perfect colinearity" begin
         # deterministic pseudo-random values in [-0.5, 0.5)
         noise(seed) = [mod(sin(i * seed * 12.9898) * 43758.5453, 1.0) - 0.5 for i in 1:n]
         missed = 0

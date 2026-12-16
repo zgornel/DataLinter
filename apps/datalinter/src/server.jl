@@ -345,7 +345,7 @@ end
 
 # HTTP.jl runs every connection handler in the :interactive thread pool, so CPU-bound
 # work there delays all other requests. Parsing, linting and formatting all run in a
-# task in the :default pool instead; `lint_slots` bounds how many run at once (DL-090).
+# task in the :default pool instead; `lint_slots` bounds how many run at once.
 linting_handler_wrapper(config, kb, lint_slots::Base.Semaphore) = (req::HTTP.Request) -> begin
     @debug "HTTP request $(req.target) received."
     try

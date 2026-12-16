@@ -78,7 +78,7 @@
         @test process_formula_variables(Tables.columnindex(data, Symbol(target_variable)), rhs, data) == (:x1, [:x2, :x3])
     end
 
-    @testset "Numeric scale imbalance (DL-013)" begin
+    @testset "Numeric scale imbalance" begin
         import DataLinter.LinterCore: Linter, build_linting_context, PassedCheck, FailedCheck
         import DataLinter.KnowledgeBaseNative: R_BASELINE_LINTERS, check_numeric_scale_imbalance
         _linter = Linter(; only(filter(l -> l.name == :R_numeric_scale_imbalance, R_BASELINE_LINTERS))...)
@@ -235,5 +235,83 @@
         @test has_duplicates(Ref(Tables.table([1 2; 3 4; 5 6]))) isa PassedCheck
         # Non-table input
         @test has_duplicates(Ref([1, 1])) isa NotAvailableCheck
+    end
+
+    @testset "Missing target values and model family" begin
+        import DataLinter.LinterCore: Linter, build_linting_context,
+            PassedCheck, FailedCheck, NotAvailableCheck
+        import DataLinter.KnowledgeBaseNative: R_BASELINE_LINTERS, extract_capture_value, normalize_r_family,
+            is_glmmTMB_data_correctly_modelled, check_sample_size_adequacy, check_lm_sample_size_adequacy
+        _linter(name) = Linter(; only(filter(l -> l.name == name, R_BASELINE_LINTERS))...)
+        _ctx(code, name) = build_linting_context(code, _linter(name))
+        _family(code) = normalize_r_family(extract_capture_value(_ctx(code, :R_sample_size_adequacy).parsing_data, "family"))
+
+        # The `family` argument is captured by the R_sample_size_adequacy query
+        @test _family("m <- glm(y ~ x1, family = binomial, data = d)") == "binomial"
+        @test _family("m <- glm(y ~ x1, family = \"binomial\", data = d)") == "binomial"
+        @test _family("m <- glm(y ~ x1, family = stats::binomial(link = \"logit\"), data = d)") == "binomial"
+        @test _family("m <- glm(y ~ x1, data = d, family = quasibinomial)") == "quasibinomial"
+        @test _family("m <- glmmTMB(y ~ x1, data = d, family = binomial(link = \"logit\"))") == "binomial"
+        @test _family("m <- glm(y ~ x1, family = gaussian, data = d)") == "gaussian"
+        # `lm` is matched only by R_lm_sample_size_adequacy, `glm` only by R_sample_size_adequacy
+        @test isnothing(_ctx("m <- lm(y ~ x1, data = d)", :R_sample_size_adequacy))
+        @test !isnothing(_ctx("m <- lm(y ~ x1, data = d)", :R_lm_sample_size_adequacy))
+        @test isnothing(_ctx("m <- glm(y ~ x1, family = binomial, data = d)", :R_lm_sample_size_adequacy))
+
+        # 200 rows, 0/1 target with 25 events and one missing value, 10 predictors: EPV = 2.5
+        n = 200
+        y = Union{Missing, Float64}[i <= 25 ? 1.0 : 0.0 for i in 1:n]
+        y[end] = missing
+        cols = Dict{Symbol, AbstractVector}(:y => y)
+        for i in 1:10
+            cols[Symbol("x$i")] = collect(range(0, 1; length = n)) .^ i
+        end
+        data = Ref(Tables.Columns(cols))
+        rhs = join(["x$i" for i in 1:10], " + ")
+
+        # glmmTMB: a 0/1 target with a missing value has 2 classes
+        code = "m <- glmmTMB(y ~ $rhs, data = d, family = binomial(link = \"logit\"))"
+        @test is_glmmTMB_data_correctly_modelled(data, _ctx(code, :R_glmmTMB_binomial_modelling)) isa PassedCheck
+
+        # Sample size: the binomial family uses EPV whatever the missing values
+        code = "m <- glm(y ~ $rhs, family = binomial, data = d)"
+        result = check_sample_size_adequacy(data, _ctx(code, :R_sample_size_adequacy))
+        @test result isa FailedCheck
+        @test occursin("EPV=2.5", result.info)
+
+        # Sample size: a non-binary family uses the Green rule on the non-missing rows
+        code_gaussian = "m <- glm(y ~ $rhs, family = gaussian, data = d)"
+        result = check_sample_size_adequacy(data, _ctx(code_gaussian, :R_sample_size_adequacy))
+        @test result isa PassedCheck
+        @test occursin("199 samples", result.info)
+
+        # Sample size: "yes"/"no" targets also use EPV
+        cols[:y] = [ismissing(v) ? missing : (v == 1.0 ? "yes" : "no") for v in y]
+        data = Ref(Tables.Columns(cols))
+        result = check_sample_size_adequacy(data, _ctx(code, :R_sample_size_adequacy))
+        @test result isa FailedCheck
+        @test occursin("EPV=2.5", result.info)
+
+        # Sample size: a single class has no events
+        cols[:y] = Union{Missing, Float64}[i == 1 ? missing : 0.0 for i in 1:n]
+        data = Ref(Tables.Columns(cols))
+        result = check_sample_size_adequacy(data, _ctx(code, :R_sample_size_adequacy))
+        @test result isa FailedCheck
+        @test occursin("EPV=0", result.info)
+
+        # Sample size: proportions with a binomial family, EPV not computed
+        cols[:y] = Union{Missing, Float64}[i == 1 ? missing : mod(i, 4) / 4 for i in 1:n]
+        data = Ref(Tables.Columns(cols))
+        @test check_sample_size_adequacy(data, _ctx(code, :R_sample_size_adequacy)) isa NotAvailableCheck
+
+        # Sample size: `lm` uses the Green rule on the non-missing rows
+        code = "m <- lm(y ~ $rhs, data = d)"
+        result = check_lm_sample_size_adequacy(data, _ctx(code, :R_lm_sample_size_adequacy))
+        @test result isa PassedCheck
+        @test occursin("199 samples", result.info)
+        result = check_lm_sample_size_adequacy(Ref(Tables.Columns(Dict(k => v[1:100] for (k, v) in cols))),
+                                               _ctx(code, :R_lm_sample_size_adequacy))
+        @test result isa FailedCheck
+        @test occursin("99 samples", result.info)
     end
 end
