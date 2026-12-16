@@ -38,7 +38,7 @@ Linter libraries and tools for ML/AI engineering.
 
 - [High-level](https://github.com/zgornel/ParSitter.jl) code querying and pattern-matching, built on top of [tree-sitter](https://tree-sitter.github.io/tree-sitter/) parsers
 - Supported languages and libraries: **R** (glm), **Python** (scikit)
-- 27 [linters](https://zgornel.github.io/DataLinter/dev/linters_config/) for data, code that target runtime anti-patterns and include the original Google linters.
+- 28 [linters](https://zgornel.github.io/DataLinter/dev/linters_config/) for data, code that target runtime anti-patterns and include the original Google linters.
 - Linters are [configurable](https://zgornel.github.io/DataLinter/dev): can be enabled or disabled and some expose working parameters.
 - [CSV](https://github.com/JuliaData/CSV.jl)/[Parquet](https://parquet.apache.org/)/[Arrow](https://arrow.apache.org/) dataset support
 - Text / JSON / HTML output support
@@ -105,7 +105,7 @@ R users can start from the ready-to-use example configurations in [`config/R/`](
 
 ## Lint Catalog
 
-**DataLinter** ships with **27 built-in linters** covering data-quality issues and modelling-assumption violations that commonly appear as runtime anti-patterns: imbalanced targets, multicollinearity, violated GLM assumptions, silent type/coercion problems, outliers that distort models, etc. Full descriptions are available [here](https://zgornel.github.io/DataLinter/dev/linters_config/).
+**DataLinter** ships with **28 built-in linters** covering data-quality issues and modelling-assumption violations that commonly appear as runtime anti-patterns: imbalanced targets, multicollinearity, violated GLM assumptions, silent type/coercion problems, outliers that distort models, etc. Full descriptions are available [here](https://zgornel.github.io/DataLinter/dev/linters_config/).
 
 ## License
 

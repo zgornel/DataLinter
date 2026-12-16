@@ -12,7 +12,7 @@ Features:
   - Code directory → /_code in container
 - Full forwarding of extra arguments to the inner datalinter binary
 - Translates host paths to corresponding container paths when calling the inner binary.
-- Support for additional Docker arguments (via --docker-* prefix or -- separator)
+- Support for additional Docker arguments (via --docker-<flag>[=value] prefix, e.g. --docker-memory=2g)
 - Comprehensive error handling and validation
 - Minimal dependencies (Base Julia only).
 - Works on Windows, Linux, macOS
@@ -33,11 +33,26 @@ using Base: abspath, dirname, basename, isdir, isfile, Cmd
 # ------------------------------------------------------------------
 # Argument Parsing
 # ------------------------------------------------------------------
+const DOCKER_PREFIX = "--docker-"
+
+# Translate a wrapper argument into a Docker flag by stripping the exact
+# `--docker-` prefix: `--docker-memory=2g` → `--memory=2g`, `--docker-e=K=V` → `-e=K=V`.
+# The legacy `--docker--memory=2g` form is also accepted.
+function docker_flag(arg::String)::String
+    name = lstrip(chopprefix(arg, DOCKER_PREFIX), '-')
+    if isempty(name) || startswith(name, '=')
+        println(stderr, "Error: Invalid Docker argument '$arg'. Use e.g. --docker-memory=2g.")
+        exit(1)
+    end
+    flagname = first(split(name, '='; limit = 2))
+    return (length(flagname) == 1 ? "-" : "--") * name
+end
+
 function parse_args(args::Vector{String})
     data_paths = String[]
     config_path = ""
     code_path = ""
-    docker_extra = String[]      # e.g. --docker--memory=2g, --docker--env=KEY=val
+    docker_extra = String[]      # e.g. --docker-memory=2g, --docker-env=KEY=val
     inner_extra = String[]
     use_separator = false
 
@@ -68,10 +83,11 @@ function parse_args(args::Vector{String})
             i += 2
 
         # Docker-specific arguments (strip --docker- prefix)
-        elseif startswith(arg, "--docker-")
-            docker_arg = "--" * arg[9:end]  # --docker-memory=2g → --memory=2g
+        elseif startswith(arg, DOCKER_PREFIX)
+            docker_arg = docker_flag(arg)
             push!(docker_extra, docker_arg)
-            if i < length(args) && !startswith(args[i+1], "-")
+            # Only a flag without `=` takes the next token as its value
+            if !occursin('=', docker_arg) && i < length(args) && !startswith(args[i+1], "-")
                 push!(docker_extra, args[i+1])
                 i += 1
             end
@@ -115,6 +131,10 @@ function safe_dir(path::String)::String
     return d
 end
 
+# Container paths are POSIX paths: never build them with `joinpath`, which uses
+# `\` on Windows hosts (`/_data\d.csv` does not exist in the Linux container).
+container_path(mount::String, path::String)::String = mount * "/" * basename(path)
+
 # ------------------------------------------------------------------
 # Main
 # ------------------------------------------------------------------
@@ -139,9 +159,9 @@ function main()
     end
 
     # Translate paths to container
-    container_data   = [joinpath("/_data", basename(p)) for p in data_paths]
-    container_config = isempty(config_path) ? "/datalinter/config/default.toml" : joinpath("/_config", basename(config_path))
-    container_code   = isempty(code_path)   ? "" : joinpath("/_code", basename(code_path))
+    container_data   = [container_path("/_data", p) for p in data_paths]
+    container_config = isempty(config_path) ? "/datalinter/config/default.toml" : container_path("/_config", config_path)
+    container_code   = isempty(code_path)   ? "" : container_path("/_code", code_path)
 
     # Build inner datalinter command
     inner_cmd = ["/datalinter/bin/datalinter"]
