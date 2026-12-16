@@ -17,17 +17,15 @@ function cli_linting_workflow(
         linters = ["all"]
     )
     kb = DataLinter.kb_load(kbpath)
-    code = try
-        if !isempty(codepath)
-            read(codepath, String)
-        else
-            ""
-        end
-    catch e
-        @debug "Could not read code file @$codepath. Code-based linters will not work."
+    code = if isempty(codepath)
         ""
+    else
+        isfile(codepath) || throw(ArgumentError("code file not found @\"$codepath\""))
+        read(codepath, String)
     end
-    ctx = DataLinter.DataInterface.build_data_context(filepath, code)
+    # Inputs are always file paths here, never inline data
+    data = isnothing(filepath) ? nothing : DataLinter.DataInterface.DataPath(filepath)
+    ctx = DataLinter.DataInterface.build_data_context(data, code)
     config = DataLinter.Configuration.load_config(configpath)
     lintout = lint(ctx, kb; config, progress, linters)
     return process_output(

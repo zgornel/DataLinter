@@ -93,7 +93,7 @@ function is_number_as_string(::Type{<:StringEltype}, v, vm, name, args...; match
 end
 
 
-function is_empty_example(row, args...; kwargs...)
+function is_empty_example(row::T, args...; kwargs...) where {T <: Tables.AbstractRow}
     empty_checker(::Missing) = true
     empty_checker(v::FloatEltype) = isnan(v)
     empty_checker(v::NumericEltype) = isnan(v)
@@ -110,6 +110,7 @@ function is_empty_example(row, args...; kwargs...)
     end
 end
 
+is_empty_example(row, args...; kwargs...) = NotAvailableCheck()
 
 is_zipcode(::Type{<:ListEltype}, args...; kwargs...) = NotAvailableCheck(nothing)
 is_zipcode(::Type{<:FloatEltype}, args...; kwargs...) = NotAvailableCheck(nothing)
@@ -132,15 +133,20 @@ function is_zipcode(
 end
 
 
-function has_duplicates(tblref::Base.RefValue{<:Tables.AbstractColumns}, args...; kwargs...)
-    _rows = Tables.rows(tblref[])
-    if length(unique(hash(r) for r in _rows)) != length(_rows)
+function has_duplicates(dataref::Base.RefValue{<:Tables.AbstractColumns}, args...; kwargs...)
+    # Compare row *values*: hashing the row object itself includes its row
+    # index, which makes every row unique. `allunique` uses `isequal`, so
+    # `missing` and `NaN` values compare equal to themselves.
+    _cols = Tables.columnnames(dataref[])
+    _row_values = (Tuple(Tables.getcolumn(r, c) for c in _cols) for r in Tables.rows(dataref[]))
+    if !allunique(_row_values)
         return FailedCheck(nothing)
     else
         return PassedCheck(nothing)
     end
 end
 
+has_duplicates(dataref, args...; kwargs...) = NotAvailableCheck(nothing)
 
 has_large_outliers(::Type{<:ListEltype}, args...; kwargs...) = NotAvailableCheck(nothing)
 has_large_outliers(::Type{<:StringEltype}, args...; kwargs...) = NotAvailableCheck(nothing)
@@ -195,23 +201,21 @@ has_uncommon_signs(::T, args...; kwargs...) where {T} = NotAvailableCheck(nothin
 
 function has_uncommon_signs(::Type{<:NumericEltype}, v, vm, name, args...; kwargs...)
     sgns = sign.(vm)
-    zs = sum(sgns .== 0)
-    negs = sum(sgns .< 0)
-    poss = sum(sgns .> 0)
-    nans = sum(sgns .== NaN)
+    n = length(sgns)
+    zs = count(==(0), sgns)
+    negs = count(<(0), sgns)
+    poss = count(>(0), sgns)
+    nans = count(isnan, sgns)
     # dataset dimension range => max number of positive, negative, zeros, NaNs
     # that may count as uncommon signs given the dimension of the data
     # i.e. if the dataset has 100 samples one '-', '+' or 'NaN' would trigger the linter
     ranges = [
         1:1000 => 2,
         1001:100_000 => 5,
-        100_000:1_000_000 => 10,
+        100_001:1_000_000 => 10,
     ]
-    r_outlier = try
-        first(v for (k, v) in ranges if length(v) in k)
-    catch # bounds error, many samples
-        20
-    end
+    idx = findfirst(r -> n in first(r), ranges)
+    r_outlier = isnothing(idx) ? 20 : last(ranges[idx])  # 20 for > 1_000_000 samples
     if any(cnt in 1:r_outlier for cnt in (zs, negs, poss, nans))
         return FailedCheck(nothing)
     else
@@ -223,20 +227,45 @@ end
 has_long_tailed_distribution(::Type{<:ListEltype}, args...; kwargs...) = NotAvailableCheck(nothing)
 has_long_tailed_distribution(::Type{<:StringEltype}, args...; kwargs...) = NotAvailableCheck(nothing)
 
-const LTD_DROP_PROPORTION = 0.001
-const LTD_ZSCORE_MULTIPLIER = 1.0
+const LTD_ZSCORE_THRESHOLD = 0.5
+
+"""
+    has_long_tailed_distribution(::Type{<:NumericEltype}, v, vm, name, args...; zscore_threshold=0.5)
+
+Checks whether the extrema of a numeric column pull its mean away from where
+the rest of the values sit. Follows `TailedDistributionDetector` from Google's
+data-linter (`https://github.com/brain-research/data-linter/blob/master/linters.py`):
+
+  * the *min-trimmed mean* is the mean of the finite values without every value
+    equal to the minimum; the *max-trimmed mean* is defined likewise;
+  * each trimmed mean is turned into a z-score with the un-trimmed mean and
+    standard deviation;
+  * the column fails if either |z| is greater than `zscore_threshold`.
+
+The main target is placeholder values such as `-999` or `9999`, which make up
+a sizeable share of the column and sit far from the other values. Columns with
+fewer than three distinct finite values (constant or binary) always pass:
+removing one extremum leaves a single value, so there is no tail to measure.
+
+On failure, `info` holds the outlying extrema, e.g. `(min = -999.0,)`.
+"""
 function has_long_tailed_distribution(
         ::Type{<:NumericEltype}, v, vm, name, args...;
-        drop_proportion = LTD_DROP_PROPORTION,
-        zscore_multiplier = LTD_ZSCORE_MULTIPLIER
+        zscore_threshold = LTD_ZSCORE_THRESHOLD
     )
-    v = collect(vm)
-    vt = trim(v, prop = drop_proportion)
-    μ, σ = mean_and_std(vt)
-    zs = abs.(zscore(v, μ, σ))
-    n_outliers = sum(zs .>= zscore_multiplier * mean(zs))
-    if n_outliers > 0
-        return FailedCheck(info = n_outliers)
+    x = Float64[xi for xi in vm if isfinite(xi)]
+    length(unique(x)) < 3 && return PassedCheck(nothing)
+    μ, σ = mean_and_std(x)
+    (iszero(σ) || !isfinite(σ)) && return PassedCheck(nothing)
+    xmin, xmax = extrema(x)
+    z_min = abs(mean(xi for xi in x if xi != xmin) - μ) / σ
+    z_max = abs(mean(xi for xi in x if xi != xmax) - μ) / σ
+    outlying = (;
+        (z_min > zscore_threshold ? (min = xmin,) : (;))...,
+        (z_max > zscore_threshold ? (max = xmax,) : (;))...,
+    )
+    if !isempty(outlying)
+        return FailedCheck(info = outlying)
     else
         return PassedCheck(nothing)
     end

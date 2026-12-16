@@ -46,15 +46,22 @@ _LINTERS = Dict(
     "google" => [GOOGLE_BASELINE_LINTERS],
     "extended" => [EXTENDED_BASELINE_LINTERS],
     "r" => [R_BASELINE_LINTERS],
-    "all" => [GOOGLE_BASELINE_LINTERS, EXTENDED_BASELINE_LINTERS, R_BASELINE_LINTERS]
+    "python" => [PYTHON_BASELINE_LINTERS],
+    "all" => [GOOGLE_BASELINE_LINTERS, EXTENDED_BASELINE_LINTERS, R_BASELINE_LINTERS, PYTHON_BASELINE_LINTERS]
 )
 
 
 # Print large iterables up to a certain length of characters
 function process_for_printing(iterable; joinchar = ", ", maxlen = 50)
-    output = join(string.(iterable), joinchar)
+    _preprocess(s::AbstractString) = "\"" * s * "\""
+    _preprocess(s) = string(s)  # any other value gets turned into String
+    output = try
+            join(_preprocess.(iterable), joinchar)
+        catch
+            string(iterable)
+        end
     if length(output) > maxlen
-        output = output[1:maxlen] * "..."
+        output = first(output, maxlen) * "... ("* string(length(iterable)) *" in total)"
     end
     return output
 end
@@ -117,9 +124,34 @@ function kb_query(kb::KnowledgeBase, query::String)
     return __query(kb.data, query)
 end
 
+"""
+    linter_groups()
+
+Return the sorted names of the available linter groups (e.g. `"all"`, `"google"`).
+"""
+linter_groups() = sort!(collect(keys(_LINTERS)))
+
+"""
+    check_linter_groups(linters)
+
+Throw an `ArgumentError` if `linters` is a string instead of a collection
+of group names, or if it contains a name that is not a linter group.
+"""
+function check_linter_groups(linters)
+    if linters isa AbstractString || linters isa AbstractChar
+        throw(ArgumentError("linter groups must be given as a list, e.g. [\"$linters\"], not as a single string"))
+    end
+    unknown = [l for l in linters if !(l in keys(_LINTERS))]
+    if !isempty(unknown)
+        throw(ArgumentError("unknown linter group(s): $(join(repr.(unique(unknown)), ", ")). Available: $(join(repr.(linter_groups()), ", "))"))
+    end
+    return nothing
+end
+
 function build_linters(kb, ctx; linters = ["all"])
+    check_linter_groups(linters)
     nts = []
-    lnts = intersect(unique(linters), keys(_LINTERS))
+    lnts = unique(linters)
     if "all" in lnts
         nts = vcat(_LINTERS["all"]...)
     else
