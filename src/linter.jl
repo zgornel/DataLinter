@@ -237,6 +237,9 @@ Main linting function. Lints the data provided by `data_ctx` using
 knowledge from `kb`. A configuration for the available linters
 can be provided in `config`. If `debug=true`, performance information
 for each linter are shown. By default, all available linters will be used.
+
+The linter loop runs on the default thread pool (`Threads.nthreads()` threads,
+set at startup with `-t` or `JULIA_NUM_THREADS`). Results stay in linter order.
 """
 function lint(
         data_ctx::AbstractContext,
@@ -247,10 +250,13 @@ function lint(
         linters = ["all"]
     )
     lintout = Vector{Pair{Tuple{Linter, String}, AbstractCheck}}()
+    _lock = ReentrantLock();
+    linters = build_linters(kb, data_ctx; linters)
     datait = build_data_iterator(data_ctx)
     _progress = ProgressUnknown(desc = "Linting...", spinner = true, color = :white, showspeed = true)
     _terminal = REPL.Terminals.TTYTerminal("", stdin, stdout, stderr)
-    for linter in build_linters(kb, data_ctx; linters)
+    Threads.@threads for li in eachindex(linters)
+        linter = linters[li]
         if linter_is_enabled(config, linter)
             linter_kwargs = get_linter_kwargs(config, linter)  # this injects configuration parameters into linter functions
             # Build linting context:
@@ -271,7 +277,7 @@ function lint(
                         NotAvailableCheck("Linter '$(linter.name)' failed for code with a $(typeof(ex))")
                     end
                     #Note: location of issue in code has to be added here
-                    push!(lintout, (linter, "code") => result)
+                    @lock _lock push!(lintout, (linter, "code") => result)
                     progress && next!(_progress, spinner = SPINNER)
                 end
                 if !isnothing(data)
@@ -285,7 +291,7 @@ function lint(
                             catch ex
                                 NotAvailableCheck("Linter '$(linter.name)' failed for column='$_name' with a $(typeof(ex))")
                             end
-                            push!(lintout, (linter, "column='$_name'") => result)
+                            @lock _lock push!(lintout, (linter, "column='$_name'") => result)
                             progress && next!(_progress, spinner = SPINNER)
                         end
                     end
@@ -300,7 +306,7 @@ function lint(
                                 NotAvailableCheck()  # no need to investigate failures, only failed checks recorded
                             end
                             if !isa(result, PassedCheck) && !isa(result, NotAvailableCheck)  # skip passed, N/A checks as there may be too many
-                                push!(lintout, (linter, "row=$irow") => result)
+                                @lock _lock push!(lintout, (linter, "row=$irow") => result)
                                 no_problem_rows = false
                                 progress && next!(_progress, spinner = SPINNER)
                             end
@@ -308,10 +314,10 @@ function lint(
                         end
                         # if there are no empty rows add a single entry for all, mark the linter as
                         # N/A if there are no rows (data is not a table) or passed (data is a table)
-                        no_problem_rows && push!(
-                            lintout, (linter, "row='all'") =>
-                                ifelse(length(datait.row_iterator) == 0, NotAvailableCheck(), PassedCheck())
-                        )
+                        no_problem_rows && begin
+                            @lock _lock push!(lintout, (linter, "row='all'") =>
+                                        ifelse(length(datait.row_iterator) == 0, NotAvailableCheck(), PassedCheck()))
+                        end
                     end
                     # 3. Apply over whole dataset
                     if applicable(linter, linting_ctx, :dataset)
@@ -320,7 +326,7 @@ function lint(
                         catch ex
                             NotAvailableCheck("Linter '$(linter.name)' failed for dataset with a $(typeof(ex))")
                         end
-                        push!(lintout, (linter, "dataset") => result)
+                        @lock _lock push!(lintout, (linter, "dataset") => result)
                         progress && next!(_progress, spinner = SPINNER)
                     end
                 end
